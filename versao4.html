@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bora Caxias — Estúdio Ao Vivo, Widgets & Modo Aleatório vMix</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/mqtt@5.10.3/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --primary: #3f70b8; --primary-light: #5c91de; --primary-dark: #1d3c70;
+      --accent: #f59e0b; --gold: #ffd426; --silver-top: #e2e8f0; --silver-bot: #aeb9c8; --text-light: #ffffff;
+      --lt-top-c1: #ffbe16; --lt-top-c2: #f39000; --lt-top-text: #162338; --lt-top-width: 88%; --lt-top-height: 1.55rem;
+      --lt-mid-c1: #a4bdd6; --lt-mid-c2: #ffffff; --lt-mid-text: #000000; --lt-mid-sub: #334155;
+      --lt-mid-minw: 46rem; --lt-mid-padv: 0.42rem; --lt-title-size: 1.9rem; --lt-sub-size: 1.0rem; --lt-logo-badge-scale: 1;
+      --safe-x: 3.2rem; --safe-y: 2.6rem; --global-scale: 1; --logo-lt-size: 3.0rem; --logo-bug-size: 3.0rem;
+      --ticker-speed: 32s; --ticker-logo-h: 1.85rem; --bg-opacity: 0.98; --anim-speed: 0.55s;
+    }
+
+    html { font-size: calc(clamp(11px, min(1.02vw, 1.80vh), 44px) * var(--global-scale)); background-color: transparent !important; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Plus Jakarta Sans', 'Montserrat', system-ui, sans-serif; width: 100vw; height: 100vh; overflow: hidden; background-color: transparent; position: relative; user-select: none; }
+    .stage { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 10; }
+
+    /* ANCORAGEM + 8 ANIMAÇÕES + POSIÇÃO/TAMANHO */
+    .ov-anchor { position: fixed; pointer-events: none; }
+    .anc-lt { bottom: calc(var(--safe-y) + 2.85rem); left: var(--safe-x); z-index: 30; }
+    .anc-lt.align-center { left: 50%; transform: translateX(-50%); }
+    .anc-lt.align-right { left: auto; right: var(--safe-x); }
+    body.no-ticker .anc-lt { bottom: var(--safe-y); }
+    .anc-gc2 { bottom: calc(var(--safe-y) + 2.85rem); right: var(--safe-x); z-index: 29; }
+    body.no-ticker .anc-gc2 { bottom: var(--safe-y); }
+
+    .anc-bug { z-index: 25; }
+    .anc-bug.corner-tr { top: var(--safe-y); right: var(--safe-x); }
+    .anc-bug.corner-tl { top: var(--safe-y); left: var(--safe-x); }
+    .anc-bug.corner-br { bottom: calc(var(--safe-y) + 2.85rem); right: var(--safe-x); }
+    .anc-bug.corner-bl { bottom: calc(var(--safe-y) + 2.85rem); left: var(--safe-x); }
+    body.no-ticker .anc-bug.corner-br, body.no-ticker .anc-bug.corner-bl { bottom: var(--safe-y); }
+
+    .anc-ticker { bottom: 0; left: 0; right: 0; z-index: 40; }
+    .anc-ticker.pos-top { bottom: auto; top: 0; }
+    .anc-live { top: var(--safe-y); left: var(--safe-x); z-index: 26; }
+    .anc-live.pos-right { left: auto; right: var(--safe-x); }
+    .anc-urgent { top: var(--safe-y); left: 50%; transform: translateX(-50%); width: min(56rem, 86vw); z-index: 50; }
+    .anc-sidecard { right: var(--safe-x); top: 50%; transform: translateY(-50%); z-index: 22; }
+    .anc-sidecard.pos-left { right: auto; left: var(--safe-x); }
+    .anc-topic { left: var(--safe-x); top: 20%; z-index: 24; }
+    .anc-social { bottom: calc(var(--safe-y) + 3.2rem); left: 50%; transform: translateX(-50%); z-index: 28; }
+    .anc-countdown { top: var(--safe-y); left: 50%; transform: translateX(-50%); z-index: 27; }
+
+    .anc-wWeather { top: 6.2rem; right: var(--safe-x); z-index: 32; }
+    .anc-wMatch { top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 33; }
+    .anc-wPoll { bottom: calc(var(--safe-y) + 3.4rem); right: var(--safe-x); z-index: 31; }
+    .anc-wMarket { top: 6.2rem; left: var(--safe-x); z-index: 31; }
+
+    .ov-module {
+      pointer-events: none; opacity: 0;
+      transition: opacity var(--anim-speed) cubic-bezier(0.22,1,0.36,1), transform var(--anim-speed) cubic-bezier(0.22,1,0.36,1), filter var(--anim-speed) ease, clip-path var(--anim-speed) cubic-bezier(0.22,1,0.36,1);
+    }
+    .ov-inner { transition: transform 0.25s ease; transform-origin: center center; }
+
+    body.anim-slide .ov-module { transform: translateX(-3.5rem); }
+    body.anim-slide .from-right .ov-module { transform: translateX(3.5rem); }
+    body.anim-slide .from-bottom .ov-module { transform: translateY(3rem); }
+    body.anim-slide .from-top .ov-module { transform: translateY(-3rem); }
+    body.anim-slide .ov-module.visible { opacity: 1; transform: translate(0, 0); }
+    body.anim-wipe .ov-module { clip-path: inset(0 100% 0 0); }
+    body.anim-wipe .ov-module.visible { opacity: 1; clip-path: inset(0 0 0 0); }
+    body.anim-wipe-v .ov-module { clip-path: inset(100% 0 0 0); }
+    body.anim-wipe-v .ov-module.visible { opacity: 1; clip-path: inset(0 0 0 0); }
+    body.anim-zoom .ov-module { transform: scale(0.82); }
+    body.anim-zoom .ov-module.visible { opacity: 1; transform: scale(1); }
+    body.anim-bounce .ov-module { transform: translateY(2.5rem) scale(0.92); transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    body.anim-bounce .ov-module.visible { opacity: 1; transform: translateY(0) scale(1); }
+    body.anim-fade .ov-module { transform: none; }
+    body.anim-fade .ov-module.visible { opacity: 1; }
+    body.anim-rise .ov-module { transform: translateY(1.8rem); filter: blur(8px); }
+    body.anim-rise .ov-module.visible { opacity: 1; transform: translateY(0); filter: blur(0); }
+    body.anim-skew .ov-module { transform: translateX(-4rem) skewX(-12deg); }
+    body.anim-skew .ov-module.visible { opacity: 1; transform: translateX(0) skewX(0deg); }
+
+    /* GC 1: LOWER-THIRD */
+    .lt-box { display: flex; flex-direction: column; align-items: flex-start; filter: drop-shadow(0 0.45rem 1.2rem rgba(8, 18, 38, 0.38)); }
+    .align-right .lt-box { align-items: flex-end; }
+    .align-center .lt-box { align-items: center; }
+    .lt-topbar { display: flex; align-items: center; min-height: var(--lt-top-height); width: var(--lt-top-width); padding: 0.2rem 1.1rem 0.2rem 0.9rem; background: linear-gradient(180deg, var(--lt-top-c1), var(--lt-top-c2)); color: var(--lt-top-text); font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 0.85rem; letter-spacing: 0.05rem; box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); z-index: 3; }
+    .lt-topbar.auto-w { width: auto; min-width: 8rem; }
+    .lt-topbar.slanted { clip-path: polygon(0 0, 94% 0, 100% 100%, 0 100%); padding-right: 1.5rem; }
+    .lt-topbar.hidden { display: none; }
+    .lt-mid-row { display: flex; align-items: stretch; position: relative; z-index: 2; opacity: var(--bg-opacity); }
+    .lt-mid-bar { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: var(--lt-mid-minw); padding: var(--lt-mid-padv) 1.8rem var(--lt-mid-padv) 1.5rem; background: linear-gradient(90deg, var(--lt-mid-c1) 0%, var(--lt-mid-c2) 100%); overflow: hidden; }
+    .lt-mid-bar::before { content: ""; position: absolute; top: 0; left: 0; bottom: 0; width: 4.5rem; background: linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.05) 60%, transparent 61%); pointer-events: none; }
+    .lt-mid-bar.border-gold { border-bottom: 0.2rem solid var(--gold); }
+    .lt-title { position: relative; z-index: 1; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: var(--lt-title-size); line-height: 1.15; color: var(--lt-mid-text); white-space: pre-wrap; }
+    .lt-title.upper { text-transform: uppercase; }
+    .lt-subtitle { position: relative; z-index: 1; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 600; font-size: var(--lt-sub-size); line-height: 1.25; color: var(--lt-mid-sub); margin-top: 0.15rem; white-space: pre-wrap; }
+    .lt-subtitle.hidden { display: none; }
+
+    .lt-logo-slot { display: flex; align-items: center; justify-content: center; z-index: 4; position: relative; }
+    .lt-logo-slot.hidden { display: none; }
+    .lt-logo-bottom-wrap { transform: scale(var(--lt-logo-badge-scale)); transform-origin: top left; }
+    .align-right .lt-logo-bottom-wrap { transform-origin: top right; }
+
+    .bora-badge-2part { display: inline-flex; align-items: stretch; height: 1.85rem; overflow: hidden; box-shadow: 0 0.2rem 0.6rem rgba(0,0,0,0.28); position: relative; }
+    .bora-badge-2part.size-large { height: 3.4rem; }
+    .bb-left { display: flex; align-items: center; padding: 0 0.75rem 0 0.45rem; background: linear-gradient(160deg, var(--silver-top), var(--silver-bot)); clip-path: polygon(0 0, 86% 0, 100% 100%, 0 100%); z-index: 2; position: relative; }
+    .bora-badge-2part.size-large .bb-left { padding: 0 1.45rem 0 1.05rem; }
+    .bb-left::after { content: ""; position: absolute; top: 0; left: -120%; width: 65%; height: 100%; background: linear-gradient(110deg, transparent 20%, rgba(255,255,255,0.65) 50%, transparent 80%); animation: shineSweep 5s ease-in-out infinite; pointer-events: none; }
+    .bb-word1 { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 1.05rem; line-height: 1; background: linear-gradient(175deg, #ff8800 0%, #ffc400 35%, #fff394 52%, #f7a400 72%, #e07600 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 1px 1px rgba(120,56,0,0.35)); }
+    .bora-badge-2part.size-large .bb-word1 { font-size: 1.85rem; }
+    .bb-word1.solid-white { background: none; color: #ffffff; filter: none; }
+    .bb-word1.solid-dark { background: none; color: #162642; filter: none; }
+    .bb-right { display: flex; align-items: center; padding: 0 0.65rem 0 0.9rem; margin-left: -0.6rem; background: linear-gradient(135deg, #3a69b0 0%, #588cd4 100%); }
+    .bora-badge-2part.size-large .bb-right { padding: 0 1.3rem 0 1.6rem; margin-left: -1rem; }
+    .bb-word2 { font-family: 'Montserrat', sans-serif; font-weight: 500; font-size: 0.98rem; line-height: 1; letter-spacing: 0.04rem; color: #f1f5f9; }
+    .bora-badge-2part.size-large .bb-word2 { font-size: 1.72rem; }
+
+    .lt-img-badge { display: flex; align-items: center; justify-content: center; padding: 0.25rem 0.6rem; }
+    .lt-img-badge.bg-none { background: transparent; padding: 0.15rem 0; }
+    .lt-img-badge.bg-silver { background: linear-gradient(160deg, var(--silver-top), var(--silver-bot)); }
+    .lt-img-badge.bg-white { background: #ffffff; }
+    .lt-img-badge.bg-dark { background: rgba(15, 29, 54, 0.95); }
+    .lt-img-badge img { height: var(--logo-lt-size); width: auto; max-width: 14rem; object-fit: contain; display: block; }
+    .lt-logo-bottom-wrap .lt-img-badge img { height: 2.0rem; }
+
+    /* OUTROS GCs */
+    .gc2-box { display: flex; flex-direction: column; align-items: flex-end; filter: drop-shadow(0 0.45rem 1.1rem rgba(8,18,38,0.4)); }
+    .gc2-tag { padding: 0.22rem 0.9rem; background: linear-gradient(135deg, var(--gold), var(--accent)); color: #162338; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 0.78rem; text-transform: uppercase; clip-path: polygon(8% 0, 100% 0, 100% 100%, 0 100%); }
+    .gc2-tag.hidden { display: none; }
+    .gc2-body { padding: 0.55rem 1.4rem; min-width: 22rem; text-align: right; background: linear-gradient(135deg, #0f2547 0%, #275394 100%); border-right: 0.3rem solid var(--gold); border-bottom: 0.16rem solid var(--gold); border-radius: 0.25rem 0 0.25rem 0.25rem; }
+    .gc2-title { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 1.4rem; color: #fff; }
+    .gc2-sub { font-size: 0.92rem; font-weight: 600; color: #dbeafe; margin-top: 0.12rem; }
+
+    .bug-card { display: flex; flex-direction: column; align-items: stretch; border-radius: 0.3rem; overflow: hidden; filter: drop-shadow(0 0.45rem 1rem rgba(10,22,46,0.42)); }
+    .bug-img-box { display: flex; align-items: center; justify-content: center; padding: 0.35rem 0.65rem; }
+    .bug-img-box.bg-none { background: transparent; padding: 0 0 0.25rem 0; }
+    .bug-img-box.bg-silver { background: linear-gradient(160deg, var(--silver-top), var(--silver-bot)); }
+    .bug-img-box.bg-white { background: #ffffff; }
+    .bug-img-box.bg-dark { background: rgba(15, 29, 54, 0.92); }
+    .bug-custom-img { height: var(--logo-bug-size); width: auto; max-width: 11rem; object-fit: contain; display: block; }
+    .bug-info-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.32rem 0.85rem; background: rgba(15, 29, 54, 0.92); border-top: 2px solid var(--gold); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.95rem; }
+    .bug-info-row.hidden { display: none; }
+    .bug-temp { color: var(--gold); }
+
+    .ticker-bar { height: 2.85rem; display: flex; align-items: center; background: linear-gradient(90deg, rgba(18, 39, 75, 0.96), rgba(37, 74, 132, 0.96)); border-top: 0.16rem solid var(--gold); box-shadow: 0 -0.25rem 1rem rgba(0, 0, 0, 0.35); }
+    .pos-top .ticker-bar { border-top: none; border-bottom: 0.16rem solid var(--gold); }
+    .ticker-label { height: 100%; padding: 0 1.7rem 0 1.25rem; background: linear-gradient(135deg, var(--accent), var(--gold)); color: #162338; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 0.95rem; letter-spacing: 0.05rem; text-transform: uppercase; display: flex; align-items: center; gap: 0.65rem; clip-path: polygon(0 0, 93% 0, 100% 100%, 0 100%); flex-shrink: 0; z-index: 2; }
+    .ticker-label.bg-silver { background: linear-gradient(160deg, var(--silver-top), var(--silver-bot)); color: #162338; }
+    .ticker-label.bg-dark { background: linear-gradient(135deg, #0f1d36, #1d3c70); color: #ffffff; }
+    .ticker-label.bg-white { background: #ffffff; color: #162338; }
+    .ticker-label.bg-none { background: transparent; color: #ffffff; clip-path: none; padding: 0 1rem 0 1.2rem; }
+    .ticker-label.logo-only { padding: 0 1.35rem 0 0.9rem; }
+    .ticker-logo-img { height: 2.1rem; width: auto; max-width: 11rem; object-fit: contain; display: block; }
+    .ticker-label .bora-badge-2part { height: 1.95rem; box-shadow: 0 0.12rem 0.4rem rgba(0,0,0,0.28); }
+    .ticker-divider { width: 2px; height: 1.35rem; background: currentColor; opacity: 0.35; }
+    .ticker-marquee { flex: 1; overflow: hidden; white-space: nowrap; display: flex; align-items: center; }
+    .ticker-content { display: inline-flex; align-items: center; padding-left: 100%; color: #ffffff; font-size: 1.02rem; font-weight: 600; animation: tickerMove var(--ticker-speed) linear infinite; }
+    .ticker-static-content { padding: 0 1.5rem; color: #ffffff; font-size: 1.02rem; font-weight: 700; display: flex; align-items: center; gap: 0.9rem; }
+    .ticker-sep { color: var(--gold); margin: 0 1.15rem; font-weight: 900; }
+    .ticker-inline-logo { height: var(--ticker-logo-h); width: auto; max-width: 8rem; object-fit: contain; margin: 0 1.15rem; vertical-align: middle; display: inline-block; filter: drop-shadow(0 1px 3px rgba(0,0,0,0.45)); }
+
+    .live-pill-box { display: inline-flex; align-items: stretch; border-radius: 0.25rem; overflow: hidden; filter: drop-shadow(0 0.4rem 0.9rem rgba(0,0,0,0.35)); }
+    .live-red-part { display: flex; align-items: center; padding: 0.42rem 1rem 0.42rem 0.85rem; background: linear-gradient(135deg, #ef4444, #b91c1c); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 0.92rem; }
+    .live-pulse-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #fff; margin-right: 0.45rem; animation: blinkLive 1.2s ease-in-out infinite; }
+    .live-loc-part { display: flex; align-items: center; padding: 0.42rem 1.05rem; background: rgba(15, 29, 54, 0.9); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 700; font-size: 0.92rem; border-bottom: 2px solid var(--gold); }
+
+    .urgent-banner { display: flex; align-items: stretch; border-radius: 0.3rem; overflow: hidden; border: 2px solid var(--gold); filter: drop-shadow(0 0.7rem 1.6rem rgba(127,29,29,0.55)); }
+    .urgent-tag { display: flex; align-items: center; padding: 0.65rem 1.4rem; background: linear-gradient(135deg, var(--gold), var(--accent)); color: #17253b; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 1.05rem; text-transform: uppercase; white-space: nowrap; animation: urgentPulse 1.6s ease-in-out infinite; }
+    .urgent-msg { flex: 1; display: flex; align-items: center; padding: 0.65rem 1.4rem; background: linear-gradient(135deg, #b91c1c, #7f1d1d); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 1.15rem; text-transform: uppercase; }
+
+    .sidecard-box { width: 17.5rem; border-radius: 0.85rem; overflow: hidden; background: rgba(16, 33, 62, 0.94); border: 1px solid rgba(255,255,255,0.22); border-top: 0.28rem solid var(--gold); color: #fff; text-align: center; filter: drop-shadow(0 0.8rem 1.6rem rgba(6,15,34,0.45)); }
+    .sidecard-header { padding: 0.65rem 0.9rem; background: linear-gradient(135deg, var(--primary), var(--primary-light)); font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.95rem; text-transform: uppercase; }
+    .sidecard-body { padding: 1rem; display: flex; flex-direction: column; align-items: center; }
+    .sidecard-qr-frame { width: 10.5rem; height: 10.5rem; padding: 0.45rem; border-radius: 0.6rem; background: #fff; display: flex; align-items: center; justify-content: center; margin-bottom: 0.65rem; }
+    .sidecard-qr-frame img { width: 100%; height: 100%; object-fit: contain; }
+    .sidecard-cta { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 1.05rem; color: var(--gold); margin-bottom: 0.35rem; }
+    .sidecard-sub { font-size: 0.85rem; color: #d6e2f2; line-height: 1.3; }
+
+    .topic-box { width: 23rem; border-radius: 0.55rem; overflow: hidden; background: rgba(14, 28, 54, 0.92); border-left: 0.35rem solid var(--gold); color: #fff; filter: drop-shadow(0 0.6rem 1.3rem rgba(6,15,34,0.45)); }
+    .topic-head { padding: 0.55rem 1rem; background: linear-gradient(90deg, var(--primary), var(--primary-dark)); font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 0.92rem; color: var(--gold); text-transform: uppercase; }
+    .topic-list { padding: 0.7rem 1rem; display: flex; flex-direction: column; gap: 0.45rem; }
+    .topic-item { font-size: 0.95rem; font-weight: 600; display: flex; align-items: flex-start; gap: 0.45rem; line-height: 1.3; }
+    .topic-bullet { color: var(--gold); font-weight: 900; }
+
+    .social-pill { display: inline-flex; align-items: center; gap: 1.1rem; padding: 0.5rem 1.4rem; border-radius: 999px; background: linear-gradient(90deg, rgba(15, 29, 54, 0.94), rgba(37, 74, 132, 0.94)); border: 2px solid var(--gold); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 1.0rem; filter: drop-shadow(0 0.5rem 1rem rgba(0,0,0,0.4)); white-space: nowrap; }
+
+    .cd-box { display: inline-flex; align-items: stretch; border-radius: 0.45rem; overflow: hidden; border: 2px solid var(--gold); filter: drop-shadow(0 0.5rem 1.2rem rgba(0,0,0,0.45)); }
+    .cd-lbl { padding: 0.55rem 1.1rem; background: linear-gradient(135deg, var(--accent), var(--gold)); color: #162338; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 0.98rem; display: flex; align-items: center; text-transform: uppercase; }
+    .cd-val { padding: 0.55rem 1.35rem; background: rgba(15, 29, 54, 0.95); color: #fff; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 1.45rem; letter-spacing: 0.06rem; display: flex; align-items: center; gap: 0.7rem; }
+
+    /* WIDGETS FLUTUANTES */
+    .widget-card { border-radius: 1rem; overflow: hidden; background: linear-gradient(160deg, rgba(16, 33, 64, 0.94) 0%, rgba(28, 57, 108, 0.94) 100%); border: 1px solid rgba(255, 255, 255, 0.22); border-top: 0.28rem solid var(--gold); color: #ffffff; filter: drop-shadow(0 1rem 2rem rgba(6, 15, 34, 0.52)); backdrop-filter: blur(14px); }
+    .w-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 0.55rem 1rem; background: linear-gradient(90deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02)); border-bottom: 1px solid rgba(255,255,255,0.12); font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.82rem; letter-spacing: 0.04rem; text-transform: uppercase; color: var(--gold); }
+
+    .w-weather { width: 23rem; }
+    .ww-main { display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1.1rem 0.65rem; gap: 0.8rem; }
+    .ww-temp { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 3.4rem; line-height: 0.95; color: #fff; }
+    .ww-temp span { font-size: 1.5rem; color: var(--gold); vertical-align: top; }
+    .ww-cond { font-size: 0.95rem; font-weight: 700; color: #e2e8f0; margin-top: 0.25rem; }
+    .ww-range { font-size: 0.8rem; color: #93c5fd; margin-top: 0.15rem; font-weight: 600; }
+    .ww-icon { width: 5.2rem; height: 5.2rem; flex-shrink: 0; }
+    .ww-icon svg { width: 100%; height: 100%; }
+    .ww-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; padding: 0 1rem 0.85rem; }
+    .ww-stat { background: rgba(255,255,255,0.08); border-radius: 0.5rem; padding: 0.42rem 0.5rem; text-align: center; }
+    .ww-stat small { display: block; font-size: 0.7rem; color: #94a3b8; font-weight: 700; text-transform: uppercase; }
+    .ww-stat strong { font-family: 'Montserrat', sans-serif; font-size: 0.92rem; color: #fff; }
+    .ww-rays { transform-origin: center; animation: spinSlow 22s linear infinite; }
+    .ww-cloud { animation: cloudBob 4.5s ease-in-out infinite; }
+
+    .w-match { width: 32rem; }
+    .wm-teams { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0.8rem; padding: 1rem 1.2rem; }
+    .wm-team { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.35rem; }
+    .wm-crest { width: 3.6rem; height: 3.6rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 1.05rem; color: #fff; border: 2px solid rgba(255,255,255,0.45); box-shadow: 0 0.3rem 0.8rem rgba(0,0,0,0.35); overflow: hidden; }
+    .wm-crest.has-img { background: rgba(255,255,255,0.94) !important; padding: 0.35rem; }
+    .wm-crest img { width: 100%; height: 100%; object-fit: contain; }
+    .wm-tname { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.98rem; text-transform: uppercase; }
+    .wm-score-box { display: flex; align-items: center; gap: 0.65rem; background: rgba(7, 17, 36, 0.85); padding: 0.55rem 1.15rem; border-radius: 0.65rem; border: 1px solid rgba(255,212,38,0.45); }
+    .wm-num { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 2.5rem; line-height: 1; color: #fff; }
+    .wm-x { font-family: 'Montserrat', sans-serif; font-weight: 900; font-size: 1.25rem; color: var(--gold); }
+    .wm-foot { padding: 0.45rem 1rem; background: rgba(0,0,0,0.28); text-align: center; font-size: 0.8rem; font-weight: 700; color: #cbd5e1; letter-spacing: 0.04rem; }
+
+    .w-poll { width: 24rem; }
+    .wp-q { padding: 0.8rem 1rem 0.55rem; font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 1.02rem; line-height: 1.25; }
+    .wp-opts { padding: 0 1rem 0.95rem; display: flex; flex-direction: column; gap: 0.55rem; }
+    .wp-opt-top { display: flex; justify-content: space-between; font-size: 0.85rem; font-weight: 700; margin-bottom: 0.22rem; }
+    .wp-bar-bg { height: 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+    .wp-bar-fill { height: 100%; border-radius: 999px; transition: width 0.65s cubic-bezier(0.22,1,0.36,1); }
+
+    .w-market { width: 23.5rem; }
+    .wmk-list { padding: 0.7rem 0.95rem 0.85rem; display: flex; flex-direction: column; gap: 0.45rem; }
+    .wmk-row { display: flex; align-items: center; justify-content: space-between; padding: 0.45rem 0.7rem; border-radius: 0.55rem; background: rgba(255,255,255,0.08); }
+    .wmk-name { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.84rem; }
+    .wmk-right { text-align: right; }
+    .wmk-val { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 0.98rem; color: #fff; }
+    .wmk-chg { font-size: 0.72rem; font-weight: 800; }
+    .wmk-up { color: #4ade80; } .wmk-down { color: #f87171; } .wmk-eq { color: var(--gold); }
+
+    @keyframes shineSweep { 0%, 65% { left: -120%; } 100% { left: 160%; } }
+    @keyframes tickerMove { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+    @keyframes blinkLive { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    @keyframes urgentPulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.16); } }
+    @keyframes spinSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes cloudBob { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(5px); } }
+
+    /* PAINEL DO CONTROLE */
+    body.vmix-mode #studio-panel { display: none !important; }
+    body.vmix-mode { background: transparent !important; }
+    #vmix-hover-pill { display: none; position: fixed; top: 10px; right: 10px; z-index: 200; padding: 6px 12px; border-radius: 999px; background: rgba(15, 23, 42, 0.85); color: #fff; font-size: 12px; font-weight: 700; opacity: 0; transition: opacity 0.25s; pointer-events: auto; cursor: pointer; }
+    body.vmix-mode #vmix-hover-pill { display: block; }
+    body.vmix-mode #vmix-hover-pill:hover { opacity: 1; }
+
+    body.controller-mode.preview-black { background: #0b1120; }
+    body.controller-mode.preview-checker { background-color: #1e293b; background-image: linear-gradient(45deg, #273449 25%, transparent 25%), linear-gradient(-45deg, #273449 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #273449 75%), linear-gradient(-45deg, transparent 75%, #273449 75%); background-size: 2rem 2rem; background-position: 0 0, 0 1rem, 1rem -1rem, -1rem 0; }
+    body.controller-mode.preview-green { background: #00b140; }
+
+    #studio-panel {
+      position: fixed; top: 12px; right: 12px; width: 510px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px);
+      background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 16px;
+      color: #f1f5f9; z-index: 100; display: flex; flex-direction: column;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65); font-size: 13px; overflow: hidden; pointer-events: auto;
+    }
+    @media (max-width: 860px) {
+      body.controller-mode { overflow: auto; }
+      body.controller-mode .stage { display: none; }
+      #studio-panel { position: relative; top: 0; right: 0; left: 0; width: 100%; max-width: 100%; max-height: none; min-height: 100vh; border-radius: 0; border: none; }
+    }
+
+    .sp-header { padding: 11px 14px; background: linear-gradient(135deg, #1e3a8a, #2563eb); display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: move; }
+    .sp-title { font-family: 'Montserrat', sans-serif; font-weight: 800; font-size: 13.5px; }
+    .conn-pill { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(15, 23, 42, 0.65); color: #fbbf24; white-space: nowrap; }
+    .conn-pill.ok { color: #4ade80; }
+
+    .sp-tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: rgba(30, 41, 59, 0.95); border-bottom: 1px solid rgba(148, 163, 184, 0.2); }
+    .sp-tab { border: none; background: transparent; color: #94a3b8; padding: 10px 2px; font-family: inherit; font-weight: 700; font-size: 11px; cursor: pointer; border-bottom: 2px solid transparent; }
+    .sp-tab.active { color: #fbbf24; border-bottom-color: #fbbf24; background: rgba(255, 255, 255, 0.05); }
+
+    .sp-body { padding: 13px; overflow-y: auto; display: flex; flex-direction: column; flex: 1; }
+    .sp-section { display: none; flex-direction: column; }
+    .sp-section.active { display: flex; }
+
+    .sp-group { background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 12px; padding: 11px; margin-bottom: 11px; }
+    .sp-group-title { font-family: 'Montserrat', sans-serif; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #93c5fd; margin-bottom: 9px; }
+
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); margin-bottom: 5px; gap: 5px; }
+    .toggle-label { font-weight: 600; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kbd { font-size: 10px; padding: 2px 5px; border-radius: 4px; background: rgba(148, 163, 184, 0.22); color: #cbd5e1; font-family: monospace; margin-right: 4px; }
+
+    .edit-jump-btn { border: none; border-radius: 6px; padding: 4px 7px; font-size: 11px; cursor: pointer; background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
+    .edit-jump-btn:hover { background: rgba(59, 130, 246, 0.45); color: #fff; }
+    .rand-btn { border: none; border-radius: 999px; padding: 5px 9px; font-weight: 800; font-size: 10.5px; cursor: pointer; background: #1e293b; color: #94a3b8; border: 1px solid rgba(148,163,184,0.25); white-space: nowrap; }
+    .rand-btn.on { background: linear-gradient(135deg, #d97706, #f59e0b); color: #0f172a; border-color: #fbbf24; box-shadow: 0 0 10px rgba(245, 158, 11, 0.45); }
+    .switch-btn { min-width: 64px; border: none; border-radius: 999px; padding: 5px 9px; font-weight: 800; font-size: 10.5px; cursor: pointer; background: #334155; color: #cbd5e1; }
+    .switch-btn.on { background: #16a34a; color: #fff; }
+
+    .rand-status-bar { font-size: 11px; font-weight: 700; padding: 7px 9px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); color: #fcd34d; margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+
+    .field-row { margin-bottom: 8px; }
+    .field-row label { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: #cbd5e1; margin-bottom: 3px; }
+    .field-row input[type="text"], .field-row input[type="number"], .field-row select, .field-row textarea {
+      width: 100%; background: #0f172a; border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 8px; padding: 7px 9px; color: #fff; font-family: inherit; font-size: 12.5px; outline: none;
+    }
+    .field-row input[type="range"] { width: 100%; }
+    .field-row input[type="color"] { height: 32px; width: 100%; border: none; border-radius: 6px; background: transparent; cursor: pointer; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+    .btn-sm { border: none; border-radius: 8px; padding: 8px 10px; font-family: inherit; font-weight: 700; font-size: 12px; cursor: pointer; background: #2563eb; color: #fff; width: 100%; }
+    .btn-sm.secondary { background: #334155; color: #e2e8f0; }
+    .btn-sm.gold { background: #f59e0b; color: #0f172a; }
+    .btn-sm.green { background: #16a34a; color: #fff; }
+    .btn-sm.danger { background: #dc2626; color: #fff; }
+    .btn-mini { border: none; border-radius: 6px; padding: 5px 8px; font-weight: 700; font-size: 11px; cursor: pointer; color: #fff; background: #2563eb; }
+
+    .logo-dropzone { border: 2px dashed rgba(96, 165, 250, 0.5); border-radius: 10px; padding: 12px; text-align: center; background: rgba(15, 23, 42, 0.65); cursor: pointer; margin-bottom: 8px; }
+    .logo-preview-mini { max-height: 50px; max-width: 180px; margin: 6px auto 0; display: block; object-fit: contain; }
+    .inline-logos-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .inline-logo-chip { display: flex; align-items: center; gap: 5px; background: #0f172a; border: 1px solid rgba(148,163,184,0.3); padding: 4px 6px; border-radius: 8px; }
+    .inline-logo-chip img { height: 24px; width: auto; max-width: 60px; object-fit: contain; }
+
+    .gc-list { max-height: 170px; overflow-y: auto; margin-bottom: 8px; }
+    .gc-item { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 8px; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 5px; }
+    .gc-item.active { border-color: #fbbf24; background: rgba(245, 158, 11, 0.12); }
+    .gc-item-info { flex: 1; min-width: 0; cursor: pointer; }
+    .gc-item-title { font-weight: 700; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gc-item-sub { font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .qr-pair-box { background: #fff; padding: 10px; border-radius: 12px; width: 180px; height: 180px; margin: 8px auto; display: flex; align-items: center; justify-content: center; }
+    .qr-pair-box img { width: 100%; height: 100%; object-fit: contain; }
+    .link-box { font-family: monospace; font-size: 11px; background: #020617; padding: 7px; border-radius: 8px; word-break: break-all; color: #93c5fd; border: 1px solid rgba(148,163,184,0.2); margin-bottom: 7px; }
+    .news-status { font-size: 11px; color: #93c5fd; margin-top: 5px; display: block; }
+  </style>
+</head>
+<body class="controller-mode preview-black anim-slide">
+
+  <!-- PALCO DE OVERLAYS (100% TRANSPARENTE NO VMIX) -->
+  <div class="stage">
+    <div id="anc-lt" class="ov-anchor anc-lt from-bottom"><div id="mod-lt" class="ov-module"><div class="ov-inner" id="inner-lt">
+      <div id="lt-box" class="lt-box">
+        <div id="lt-logo-top" class="lt-logo-slot hidden"></div>
+        <div id="lt-topbar" class="lt-topbar"></div>
+        <div class="lt-mid-row">
+          <div id="lt-logo-left" class="lt-logo-slot hidden"></div>
+          <div id="lt-mid-bar" class="lt-mid-bar">
+            <div id="lt-title" class="lt-title">@bandleste      @augusto_guto</div>
+            <div id="lt-subtitle" class="lt-subtitle hidden"></div>
+          </div>
+        </div>
+        <div id="lt-logo-bottom" class="lt-logo-slot lt-logo-bottom-wrap"></div>
+      </div>
+    </div></div></div>
+
+    <div id="anc-gc2" class="ov-anchor anc-gc2 from-right"><div id="mod-gc2" class="ov-module"><div class="ov-inner" id="inner-gc2">
+      <div class="gc2-box"><div id="gc2-tag" class="gc2-tag">ENTREVISTADO</div><div class="gc2-body"><div id="gc2-title" class="gc2-title">DR. CARLOS ALMEIDA</div><div id="gc2-sub" class="gc2-sub">Médico • Caxias — MA</div></div></div>
+    </div></div></div>
+
+    <div id="anc-bug" class="ov-anchor anc-bug corner-tr from-right"><div id="mod-bug" class="ov-module"><div class="ov-inner" id="inner-bug">
+      <div class="bug-card"><div id="bug-logo-area"></div><div id="bug-info-row" class="bug-info-row"><span id="bug-clock">16:35</span><span id="bug-temp" class="bug-temp">34°C</span></div></div>
+    </div></div></div>
+
+    <div id="anc-ticker" class="ov-anchor anc-ticker from-bottom"><div id="mod-ticker" class="ov-module"><div class="ov-inner" id="inner-ticker">
+      <div class="ticker-bar"><div id="ticker-label" class="ticker-label"></div><div class="ticker-marquee"><div id="ticker-content" class="ticker-content"></div></div></div>
+    </div></div></div>
+
+    <div id="anc-live" class="ov-anchor anc-live"><div id="mod-live" class="ov-module"><div class="ov-inner" id="inner-live">
+      <div class="live-pill-box"><div class="live-red-part"><span class="live-pulse-dot"></span><span id="live-status-text">AO VIVO</span></div><div id="live-location-text" class="live-loc-part">CAXIAS — MA</div></div>
+    </div></div></div>
+
+    <div id="anc-urgent" class="ov-anchor anc-urgent from-top"><div id="mod-urgent" class="ov-module"><div class="ov-inner" id="inner-urgent">
+      <div class="urgent-banner"><div id="urgent-tag" class="urgent-tag">🚨 PLANTÃO</div><div id="urgent-msg" class="urgent-msg">INFORMAÇÕES EM CAXIAS</div></div>
+    </div></div></div>
+
+    <div id="anc-sidecard" class="ov-anchor anc-sidecard from-right"><div id="mod-sidecard" class="ov-module"><div class="ov-inner" id="inner-sidecard">
+      <div class="sidecard-box"><div id="sidecard-header" class="sidecard-header">PARTICIPE</div><div class="sidecard-body"><div class="sidecard-qr-frame"><img id="sidecard-qr-img" alt="QR" src="" /></div><div id="sidecard-cta" class="sidecard-cta"></div><div id="sidecard-sub" class="sidecard-sub"></div></div></div>
+    </div></div></div>
+
+    <div id="anc-topic" class="ov-anchor anc-topic"><div id="mod-topic" class="ov-module"><div class="ov-inner" id="inner-topic">
+      <div class="topic-box"><div id="topic-head" class="topic-head">📌 EM PAUTA</div><div id="topic-list" class="topic-list"></div></div>
+    </div></div></div>
+
+    <div id="anc-social" class="ov-anchor anc-social from-bottom"><div id="mod-social" class="ov-module"><div class="ov-inner" id="inner-social">
+      <div id="social-pill" class="social-pill"></div>
+    </div></div></div>
+
+    <div id="anc-countdown" class="ov-anchor anc-countdown from-top"><div id="mod-countdown" class="ov-module"><div class="ov-inner" id="inner-countdown">
+      <div class="cd-box"><div id="cd-lbl" class="cd-lbl">VOLTAMOS EM</div><div id="cd-val" class="cd-val">02:00</div></div>
+    </div></div></div>
+
+    <div id="anc-wWeather" class="ov-anchor anc-wWeather from-right"><div id="mod-wWeather" class="ov-module"><div class="ov-inner" id="inner-wWeather">
+      <div class="widget-card w-weather">
+        <div class="w-head"><span>⛅ PREVISÃO DO TEMPO</span><span id="ww-city-lbl">CAXIAS - MA</span></div>
+        <div class="ww-main"><div><div class="ww-temp"><span id="ww-temp-num" style="font-size:inherit;color:inherit;">34</span><span>°C</span></div><div id="ww-cond" class="ww-cond">Nublado / Pancadas</div><div id="ww-range" class="ww-range">Máx 36° • Mín 23°</div></div><div id="ww-icon" class="ww-icon"></div></div>
+        <div class="ww-stats"><div class="ww-stat"><small>💧 Umidade</small><strong id="ww-hum">49%</strong></div><div class="ww-stat"><small>🌧️ Chuva</small><strong id="ww-rain">38%</strong></div><div class="ww-stat"><small>💨 Vento</small><strong id="ww-wind">11 km/h</strong></div></div>
+      </div>
+    </div></div></div>
+
+    <div id="anc-wMatch" class="ov-anchor anc-wMatch from-top"><div id="mod-wMatch" class="ov-module"><div class="ov-inner" id="inner-wMatch">
+      <div class="widget-card w-match">
+        <div class="w-head"><span id="wm-league">⚽ BRASILEIRÃO SÉRIE A</span><span id="wm-status">RODADA 38</span></div>
+        <div class="wm-teams">
+          <div class="wm-team"><div id="wm-crest-a" class="wm-crest" style="background:#dc2626;">FLA</div><div id="wm-name-a" class="wm-tname">FLAMENGO</div></div>
+          <div class="wm-score-box"><span id="wm-sa" class="wm-num">0</span><span class="wm-x">×</span><span id="wm-sb" class="wm-num">0</span></div>
+          <div class="wm-team"><div id="wm-crest-b" class="wm-crest" style="background:#16a34a;">CHA</div><div id="wm-name-b" class="wm-tname">CHAPECOENSE</div></div>
+        </div>
+        <div id="wm-foot" class="wm-foot">HOJE • 21:30 • MARACANÃ</div>
+      </div>
+    </div></div></div>
+
+    <div id="anc-wPoll" class="ov-anchor anc-wPoll from-bottom"><div id="mod-wPoll" class="ov-module"><div class="ov-inner" id="inner-wPoll">
+      <div class="widget-card w-poll"><div class="w-head"><span>📊 ENQUETE BORA CAXIAS</span><span>OPINIÃO</span></div><div id="wp-q" class="wp-q"></div><div id="wp-opts" class="wp-opts"></div></div>
+    </div></div></div>
+
+    <div id="anc-wMarket" class="ov-anchor anc-wMarket"><div id="mod-wMarket" class="ov-module"><div class="ov-inner" id="inner-wMarket">
+      <div class="widget-card w-market"><div class="w-head"><span id="wmk-title">💵 ECONOMIA & PREÇOS</span><span id="wmk-badge">AO VIVO</span></div><div id="wmk-list" class="wmk-list"></div></div>
+    </div></div></div>
+
+    <div id="extra-tickers-stage"></div>
+  </div>
+
+  <div id="vmix-hover-pill">🎛️ Sala: <span id="vmix-room-lbl"></span></div>
+
+  <!-- PAINEL DE CONTROLE -->
+  <aside id="studio-panel">
+    <div class="sp-header" id="sp-drag-handle">
+      <div class="sp-title">📡 Bora Caxias • Controle vMix</div>
+      <div class="conn-pill" id="conn-pill">Conectando...</div>
+    </div>
+
+    <div class="sp-tabs">
+      <button class="sp-tab active" data-tab="tab-live">🎬 No Ar</button>
+      <button class="sp-tab" data-tab="tab-gcs">🧩 GCs/Widgets</button>
+      <button class="sp-tab" data-tab="tab-pos">📐 Pos/Tam</button>
+      <button class="sp-tab" data-tab="tab-tarjas">📰 Tarjas/Logo</button>
+      <button class="sp-tab" data-tab="tab-pair">📱 QR/vMix</button>
+    </div>
+
+    <div class="sp-body">
+
+      <!-- ABA 1: NO AR + MODO ALEATÓRIO EM TODOS -->
+      <div id="tab-live" class="sp-section active">
+
+        <!-- Configuração do Modo Aleatório -->
+        <div class="sp-group">
+          <div class="sp-group-title">🔀 Aparição Aleatória Automática (GCs & Widgets)</div>
+          <div class="grid-3">
+            <div class="field-row" style="margin:0;"><label>Fica na tela (s)</label><input type="number" id="in-rand-stay" min="3" max="120" /></div>
+            <div class="field-row" style="margin:0;"><label>Espera Mín (s)</label><input type="number" id="in-rand-min" min="2" max="300" /></div>
+            <div class="field-row" style="margin:0;"><label>Espera Máx (s)</label><input type="number" id="in-rand-max" min="3" max="600" /></div>
+          </div>
+          <div class="rand-status-bar">
+            <span id="rand-status-lbl">Ligue "🔀 Auto" nos itens abaixo para aparecerem sozinhos.</span>
+            <button class="btn-mini" style="background:#f59e0b;color:#0f172a;" id="btn-rand-now">⚡ Sortear Já</button>
+          </div>
+        </div>
+
+        <!-- WIDGETS -->
+        <div class="sp-group">
+          <div class="sp-group-title">✨ Widgets (Clique em ✏️ para editar ou 🔀 Auto para sortear)</div>
+          <div class="toggle-row"><span class="toggle-label">🌤️ Previsão do Tempo</span><button class="edit-jump-btn" onclick="openEditor('ed-wWeather')">✏️</button><button class="rand-btn" data-rand="wWeather">🔀 Auto</button><button class="switch-btn" data-toggle="wWeather">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label">⚽ Placar de Jogos</span><button class="edit-jump-btn" onclick="openEditor('ed-wMatch')">✏️</button><button class="rand-btn" data-rand="wMatch">🔀 Auto</button><button class="switch-btn" data-toggle="wMatch">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label">📊 Enquete Ao Vivo</span><button class="edit-jump-btn" onclick="openEditor('ed-wPoll')">✏️</button><button class="rand-btn" data-rand="wPoll">🔀 Auto</button><button class="switch-btn" data-toggle="wPoll">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label">💵 Dólar, Gás & Gasolina</span><button class="edit-jump-btn" onclick="openEditor('ed-wMarket')">✏️</button><button class="rand-btn" data-rand="wMarket">🔀 Auto</button><button class="switch-btn" data-toggle="wMarket">OCULTO</button></div>
+        </div>
+
+        <!-- GCs & TARJAS -->
+        <div class="sp-group">
+          <div class="sp-group-title">GCs & Tarjas (Teclas 1–0 | 🔀 Auto | NO AR)</div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">1</span> GC 1 — Principal</span><button class="edit-jump-btn" onclick="openEditor('ed-lt')">✏️</button><button class="rand-btn" data-rand="lt">🔀 Auto</button><button class="switch-btn" data-toggle="lt">NO AR</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">2</span> GC 2 — Dupla</span><button class="edit-jump-btn" onclick="openEditor('ed-gc2')">✏️</button><button class="rand-btn" data-rand="gc2">🔀 Auto</button><button class="switch-btn" data-toggle="gc2">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">3</span> Canto de Tela (Bug)</span><button class="edit-jump-btn" onclick="openEditor('ed-others')">✏️</button><button class="rand-btn" data-rand="bug">🔀 Auto</button><button class="switch-btn" data-toggle="bug">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">4</span> Tarja Rodapé</span><button class="edit-jump-btn" onclick="openTab('tab-tarjas')">✏️</button><button class="rand-btn" data-rand="ticker">🔀 Auto</button><button class="switch-btn" data-toggle="ticker">NO AR</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">5</span> Selo AO VIVO</span><button class="edit-jump-btn" onclick="openEditor('ed-others')">✏️</button><button class="rand-btn" data-rand="live">🔀 Auto</button><button class="switch-btn" data-toggle="live">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">6</span> Plantão Urgente</span><button class="edit-jump-btn" onclick="openEditor('ed-others')">✏️</button><button class="rand-btn" data-rand="urgent">🔀 Auto</button><button class="switch-btn" data-toggle="urgent">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">7</span> Card QR Code</span><button class="edit-jump-btn" onclick="openEditor('ed-others')">✏️</button><button class="rand-btn" data-rand="sidecard">🔀 Auto</button><button class="switch-btn" data-toggle="sidecard">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">8</span> Card de Pauta</span><button class="edit-jump-btn" onclick="openEditor('ed-topic')">✏️</button><button class="rand-btn" data-rand="topic">🔀 Auto</button><button class="switch-btn" data-toggle="topic">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">9</span> Tarja Redes Sociais</span><button class="edit-jump-btn" onclick="openEditor('ed-social')">✏️</button><button class="rand-btn" data-rand="social">🔀 Auto</button><button class="switch-btn" data-toggle="social">OCULTO</button></div>
+          <div class="toggle-row"><span class="toggle-label"><span class="kbd">0</span> Cronômetro</span><button class="edit-jump-btn" onclick="openEditor('ed-countdown')">✏️</button><button class="rand-btn" data-rand="countdown">🔀 Auto</button><button class="switch-btn" data-toggle="countdown">OCULTO</button></div>
+          <div id="extra-tickers-toggles"></div>
+          <button class="btn-sm secondary" id="btn-all-off" style="margin-top:4px;">⏹ Ocultar Tudo e Desligar Aleatório</button>
+        </div>
+
+        <div class="sp-group">
+          <div class="sp-group-title">Edição Rápida GC Principal & Fila</div>
+          <div class="field-row"><label>Texto Principal</label><input type="text" id="quick-lt-title" /></div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <div class="field-row" style="margin:0;"><label>Subtítulo</label><input type="text" id="quick-lt-sub" /></div>
+            <div class="field-row" style="margin:0;"><label>Barra Topo</label><input type="text" id="quick-lt-kicker" /></div>
+          </div>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <button class="btn-sm green" id="btn-push-vmix">🔴 ATUALIZAR NO VMIX</button>
+            <button class="btn-sm gold" id="btn-lt-next">⏭ Próximo GC</button>
+          </div>
+          <div class="gc-list" id="gc-list"></div>
+          <div class="grid-2"><button class="btn-sm" id="btn-save-gc">💾 Salvar na Fila</button><button class="btn-sm secondary" id="btn-new-gc">➕ Novo GC</button></div>
+        </div>
+      </div>
+
+      <!-- ABA 2: EDITAR GCs E WIDGETS -->
+      <div id="tab-gcs" class="sp-section">
+        <div class="sp-group">
+          <div class="sp-group-title">Escolha o GC ou Widget para editar</div>
+          <select id="sel-gc-editor" style="width:100%; background:#0f172a; color:#fff; padding:8px; border-radius:8px; border:1px solid rgba(148,163,184,0.3); font-weight:700;">
+            <option value="ed-lt">1. GC Principal (3 Camadas / Jornalístico)</option>
+            <option value="ed-wWeather">2. 🌤️ Widget Previsão do Tempo (Auto ou Manual)</option>
+            <option value="ed-wMatch">3. ⚽ Widget Placar de Jogos (ESPN Ao Vivo ou Manual)</option>
+            <option value="ed-wMarket">4. 💵 Widget Dólar, Gás & Gasolina (Auto ou Manual)</option>
+            <option value="ed-wPoll">5. 📊 Widget Enquete Ao Vivo</option>
+            <option value="ed-gc2">6. GC 2 (Dupla / Entrevistado)</option>
+            <option value="ed-topic">7. Card de Pauta / Assunto</option>
+            <option value="ed-social">8. Tarja Redes Sociais</option>
+            <option value="ed-countdown">9. ⏱️ Cronômetro (Intervalo)</option>
+            <option value="ed-others">10. Selo Ao Vivo, Bug, Plantão & QR</option>
+          </select>
+        </div>
+
+        <div id="ed-lt" class="gc-ed-pane">
+          <div class="sp-group">
+            <div class="sp-group-title">Modelos Prontos (1 Clique)</div>
+            <div class="grid-2">
+              <button class="btn-sm gold" data-gcpreset="band3layer">🏛️ 3 Camadas (Foto)</button>
+              <button class="btn-sm" data-gcpreset="classic">📺 Jornalístico Azul</button>
+              <button class="btn-sm danger" data-gcpreset="urgent">🚨 Plantão Vermelho</button>
+              <button class="btn-sm secondary" data-gcpreset="compact">🎙️ Compacto</button>
+            </div>
+          </div>
+          <div class="sp-group">
+            <div class="sp-group-title">Barra Superior + Barra Principal</div>
+            <div class="grid-2"><div class="field-row"><label>Barra Topo?</label><select id="in-lt-topshow"><option value="1">Sim</option><option value="0">Não</option></select></div><div class="field-row"><label>Texto Topo</label><input type="text" id="in-lt-kicker" /></div></div>
+            <div class="grid-3"><div class="field-row"><label>Topo 1</label><input type="color" id="in-lt-topc1" /></div><div class="field-row"><label>Topo 2</label><input type="color" id="in-lt-topc2" /></div><div class="field-row"><label>Texto</label><input type="color" id="in-lt-toptext" /></div></div>
+            <div class="grid-2"><div class="field-row"><label>Largura Topo</label><select id="in-lt-topwmode"><option value="pct">%</option><option value="auto">Auto</option></select></div><div class="field-row"><label>Borda Topo</label><select id="in-lt-topslant"><option value="0">Reta</option><option value="1">Chanfrada</option></select></div></div>
+            <div class="field-row" id="row-top-pct"><label>Largura % <span id="lbl-topw">88%</span></label><input type="range" id="in-lt-topwpct" min="25" max="100" step="1" /></div>
+            <div class="field-row"><label>Altura Topo <span id="lbl-toph">1.55rem</span></label><input type="range" id="in-lt-toph" min="0.4" max="2.8" step="0.05" /></div>
+            <div class="field-row"><label>Texto Principal</label><input type="text" id="in-lt-title" /></div>
+            <div class="field-row"><label>Subtítulo</label><input type="text" id="in-lt-subtitle" /></div>
+            <div class="grid-2"><div class="field-row"><label>Maiúsculas?</label><select id="in-lt-upper"><option value="0">Não</option><option value="1">Sim</option></select></div><div class="field-row"><label>Linha Ouro?</label><select id="in-lt-bordergold"><option value="0">Não</option><option value="1">Sim</option></select></div></div>
+            <div class="grid-3"><div class="field-row"><label>Fundo Esq.</label><input type="color" id="in-lt-midc1" /></div><div class="field-row"><label>Fundo Dir.</label><input type="color" id="in-lt-midc2" /></div><div class="field-row"><label>Texto</label><input type="color" id="in-lt-midtext" /></div></div>
+            <div class="grid-2"><div class="field-row"><label>Tam. Texto <span id="lbl-tsize">1.9rem</span></label><input type="range" id="in-lt-tsize" min="1.0" max="3.0" step="0.05" /></div><div class="field-row"><label>Larg. Mín. <span id="lbl-minw">46rem</span></label><input type="range" id="in-lt-minw" min="16" max="72" step="1" /></div></div>
+            <div class="grid-2"><div class="field-row"><label>Posição Logo GC</label><select id="in-lt-logopos"><option value="bottom-left">Embaixo Esq.</option><option value="left">Ao Lado Esq.</option><option value="top-left">Em Cima Esq.</option><option value="none">Sem Logo</option></select></div><div class="field-row"><label>Tam. Logo GC <span id="lbl-lbadge">100%</span></label><input type="range" id="in-lt-lbadge" min="0.6" max="1.8" step="0.05" /></div></div>
+          </div>
+        </div>
+
+        <div id="ed-wWeather" class="gc-ed-pane" style="display:none;">
+          <div class="sp-group">
+            <div class="sp-group-title">🌤️ Widget Previsão do Tempo</div>
+            <div class="grid-2">
+              <div class="field-row"><label>Modo</label><select id="in-ww-mode"><option value="auto">Automático (Internet)</option><option value="manual">Manual</option></select></div>
+              <div class="field-row"><label>Cidade</label><select id="in-ww-city"><option value="caxias">Caxias — MA</option><option value="codo">Codó — MA</option><option value="timon">Timon — MA</option><option value="aldeias">Aldeias Altas — MA</option><option value="coelho">Coelho Neto — MA</option><option value="saoluis">São Luís — MA</option><option value="teresina">Teresina — PI</option></select></div>
+            </div>
+            <div id="ww-auto-box"><button class="btn-sm" id="btn-ww-refresh">🔄 Atualizar Clima Agora</button></div>
+            <div id="ww-manual-box" style="display:none;">
+              <div class="grid-2"><div class="field-row"><label>Cidade</label><input type="text" id="in-ww-mcity" /></div><div class="field-row"><label>Ícone</label><select id="in-ww-mtheme"><option value="sun">☀️ Sol</option><option value="cloudy">⛅ Nuvens</option><option value="rain">🌧️ Chuva</option><option value="night">🌙 Noite</option></select></div></div>
+              <div class="grid-3"><div class="field-row"><label>Temp °C</label><input type="number" id="in-ww-mtemp" /></div><div class="field-row"><label>Máx °C</label><input type="number" id="in-ww-mmax" /></div><div class="field-row"><label>Mín °C</label><input type="number" id="in-ww-mmin" /></div></div>
+              <div class="field-row"><label>Condição</label><input type="text" id="in-ww-mcond" /></div>
+              <div class="grid-3"><div class="field-row"><label>Umidade %</label><input type="number" id="in-ww-mhum" /></div><div class="field-row"><label>Chuva %</label><input type="number" id="in-ww-mrain" /></div><div class="field-row"><label>Vento km/h</label><input type="number" id="in-ww-mwind" /></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- WIDGET PLACAR DE JOGOS (BEM COMPLETO) -->
+        <div id="ed-wMatch" class="gc-ed-pane" style="display:none;">
+          <div class="sp-group">
+            <div class="sp-group-title">⚽ Widget Placar de Jogos</div>
+            <div class="grid-2">
+              <div class="field-row"><label>Modo</label><select id="in-wm-mode"><option value="auto">Automático (Internet ESPN)</option><option value="manual">Manual (Personalizado)</option></select></div>
+              <div class="field-row" id="wm-league-row"><label>Campeonato</label><select id="in-wm-autoleague"><option value="bra.1">Brasileirão Série A</option><option value="bra.2">Brasileirão Série B</option><option value="bra.copa_do_brazil">Copa do Brasil</option><option value="conmebol.libertadores">Libertadores</option><option value="conmebol.sudamericana">Sul-Americana</option><option value="uefa.champions">Champions League</option><option value="eng.1">Premier League</option><option value="esp.1">La Liga</option></select></div>
+            </div>
+            <div id="wm-auto-box">
+              <div class="field-row"><label>Jogo da Rodada</label><select id="in-wm-matchselect"></select></div>
+              <div class="grid-3" style="margin-bottom:6px;">
+                <button class="btn-sm" id="btn-wm-refresh">🔄 Buscar</button>
+                <button class="btn-sm gold" id="btn-wm-next">⏭ Próximo</button>
+                <button class="btn-sm secondary" id="btn-wm-copymanual" title="Copiar este jogo para editar manualmente">✏️ Editar</button>
+              </div>
+              <span class="news-status" id="wm-auto-status">Carregando jogos...</span>
+            </div>
+            <div id="wm-manual-box" style="display:none;">
+              <div class="grid-2"><div class="field-row"><label>Campeonato</label><input type="text" id="in-wm-league" /></div><div class="field-row"><label>Status (AO VIVO / FIM)</label><input type="text" id="in-wm-status" /></div></div>
+              <div class="grid-3"><div class="field-row"><label>Time A</label><input type="text" id="in-wm-na" /></div><div class="field-row"><label>Sigla A</label><input type="text" id="in-wm-ca" /></div><div class="field-row"><label>Cor A</label><input type="color" id="in-wm-cola" /></div></div>
+              <div class="grid-3"><div class="field-row"><label>Time B</label><input type="text" id="in-wm-nb" /></div><div class="field-row"><label>Sigla B</label><input type="text" id="in-wm-cb" /></div><div class="field-row"><label>Cor B</label><input type="color" id="in-wm-colb" /></div></div>
+              <div class="grid-2" style="margin-bottom:8px;">
+                <div style="display:flex;gap:4px;"><button class="btn-sm secondary" onclick="chgMatchGoal('sa',-1)">- A</button><button class="btn-sm green" onclick="chgMatchGoal('sa',1)">+1 Gol A</button></div>
+                <div style="display:flex;gap:4px;"><button class="btn-sm secondary" onclick="chgMatchGoal('sb',-1)">- B</button><button class="btn-sm green" onclick="chgMatchGoal('sb',1)">+1 Gol B</button></div>
+              </div>
+              <div class="field-row"><label>Rodapé (Tempo / Estádio)</label><input type="text" id="in-wm-foot" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="ed-wMarket" class="gc-ed-pane" style="display:none;">
+          <div class="sp-group">
+            <div class="sp-group-title">💵 Widget Dólar, Gás & Gasolina</div>
+            <div class="field-row"><label>O que exibir?</label><select id="in-wmk-mode"><option value="all">Tudo (Dólar/Euro Ao Vivo + Gás & Gasolina MA)</option><option value="live">Só Moedas Ao Vivo (Dólar, Euro, Bitcoin)</option><option value="fuels">Só Gás de Cozinha & Combustíveis (MA)</option><option value="custom">100% Manual (Eu digito tudo)</option></select></div>
+            <div class="field-row"><label>Título</label><input type="text" id="in-wmk-title" /></div>
+            <div id="wmk-fuels-box"><div class="grid-3"><div class="field-row"><label>Gás 13kg</label><input type="text" id="in-wmk-gas" /></div><div class="field-row"><label>Gasolina</label><input type="text" id="in-wmk-gasolina" /></div><div class="field-row"><label>Etanol</label><input type="text" id="in-wmk-etanol" /></div></div></div>
+            <div id="wmk-custom-box" style="display:none;"><div class="field-row"><label>Itens (Nome | Preço | Variação)</label><textarea id="in-wmk-lines" rows="4"></textarea></div></div>
+            <button class="btn-sm" id="btn-wmk-refresh">🔄 Atualizar Dólar, Euro e Bitcoin</button>
+          </div>
+        </div>
+
+        <div id="ed-wPoll" class="gc-ed-pane" style="display:none;"><div class="sp-group"><div class="sp-group-title">📊 Enquete Ao Vivo</div><div class="field-row"><label>Pergunta</label><input type="text" id="in-wp-q" /></div><div class="grid-2"><div class="field-row"><label>Opção 1</label><input type="text" id="in-wp-o1" /></div><div class="field-row"><label>% 1</label><input type="number" id="in-wp-p1" min="0" max="100" /></div></div><div class="grid-2"><div class="field-row"><label>Opção 2</label><input type="text" id="in-wp-o2" /></div><div class="field-row"><label>% 2</label><input type="number" id="in-wp-p2" min="0" max="100" /></div></div><div class="grid-2"><div class="field-row"><label>Opção 3</label><input type="text" id="in-wp-o3" /></div><div class="field-row"><label>% 3</label><input type="number" id="in-wp-p3" min="0" max="100" /></div></div></div></div>
+        <div id="ed-gc2" class="gc-ed-pane" style="display:none;"><div class="sp-group"><div class="sp-group-title">GC 2</div><div class="field-row"><label>Tag</label><input type="text" id="in-gc2-tag" /></div><div class="field-row"><label>Nome</label><input type="text" id="in-gc2-title" /></div><div class="field-row"><label>Subtítulo</label><input type="text" id="in-gc2-sub" /></div></div></div>
+        <div id="ed-topic" class="gc-ed-pane" style="display:none;"><div class="sp-group"><div class="sp-group-title">Card de Pauta</div><div class="field-row"><label>Cabeçalho</label><input type="text" id="in-topic-head" /></div><div class="field-row"><label>Tópicos (1 por linha)</label><textarea id="in-topic-lines" rows="4"></textarea></div></div></div>
+        <div id="ed-social" class="gc-ed-pane" style="display:none;"><div class="sp-group"><div class="sp-group-title">Redes Sociais</div><div class="field-row"><label>Texto</label><input type="text" id="in-social-text" /></div></div></div>
+        <div id="ed-countdown" class="gc-ed-pane" style="display:none;"><div class="sp-group"><div class="sp-group-title">⏱️ Cronômetro (Intervalo)</div><div class="grid-2"><div class="field-row"><label>Texto</label><input type="text" id="in-cd-lbl" /></div><div class="field-row"><label>Minutos</label><input type="number" id="in-cd-mins" min="1" max="60" /></div></div><button class="btn-sm green" id="btn-start-timer">▶ Iniciar Contagem</button></div></div>
+        <div id="ed-others" class="gc-ed-pane" style="display:none;"><div class="sp-group"><div class="sp-group-title">Selo Ao Vivo, Bug, Plantão & QR</div><div class="grid-2"><div class="field-row"><label>AO VIVO</label><input type="text" id="in-live-status" /></div><div class="field-row"><label>Local</label><input type="text" id="in-live-loc" /></div></div><div class="grid-2"><div class="field-row"><label>Temp. Bug</label><input type="text" id="in-bug-temp" /></div><div class="field-row"><label>Hora Bug?</label><select id="in-bug-info"><option value="1">Sim</option><option value="0">Não</option></select></div></div><div class="grid-2"><div class="field-row"><label>Tag Plantão</label><input type="text" id="in-urgent-tag" /></div><div class="field-row"><label>Texto Plantão</label><input type="text" id="in-urgent-msg" /></div></div><div class="grid-2"><div class="field-row"><label>Cabeçalho QR</label><input type="text" id="in-side-header" /></div><div class="field-row"><label>Link QR</label><input type="text" id="in-side-qrlink" /></div></div><div class="grid-2"><div class="field-row"><label>Destaque QR</label><input type="text" id="in-side-cta" /></div><div class="field-row"><label>Descrição QR</label><input type="text" id="in-side-sub" /></div></div></div></div>
+      </div>
+
+      <!-- ABA 3: POSIÇÃO, TAMANHO & ANIMAÇÕES -->
+      <div id="tab-pos" class="sp-section">
+        <div class="sp-group">
+          <div class="sp-group-title">8 Animações de TV</div>
+          <div class="grid-2">
+            <div class="field-row"><label>Animação</label><select id="in-anim-type"><option value="anim-slide">1. Deslizar Lateral</option><option value="anim-wipe">2. Cortina Horizontal</option><option value="anim-wipe-v">3. Cortina Vertical</option><option value="anim-zoom">4. Zoom Suave</option><option value="anim-bounce">5. Elástico TV</option><option value="anim-fade">6. Fade Suave</option><option value="anim-rise">7. Subir c/ Desfoque</option><option value="anim-skew">8. Dinâmica Skew</option></select></div>
+            <div class="field-row"><label>Duração <span id="lbl-animspd">0.55s</span></label><input type="range" id="in-anim-speed" min="0.2" max="1.4" step="0.05" /></div>
+          </div>
+          <div class="grid-2"><div class="field-row"><label>Escala Geral <span id="lbl-gscale">100%</span></label><input type="range" id="in-gscale" min="0.7" max="1.5" step="0.05" /></div><div class="field-row"><label>Fundo Teste</label><select id="in-preview-bg"><option value="preview-black">Preto</option><option value="preview-checker">Xadrez</option><option value="preview-green">Chroma</option></select></div></div>
+        </div>
+        <div class="sp-group">
+          <div class="sp-group-title">Alterar Tamanho e Posição de Qualquer GC ou Widget</div>
+          <div class="field-row"><label>Item:</label><select id="sel-geo-target"><option value="wWeather">🌤️ Widget: Previsão do Tempo</option><option value="wMatch">⚽ Widget: Placar de Jogos</option><option value="wPoll">📊 Widget: Enquete Ao Vivo</option><option value="wMarket">💵 Widget: Economia & Preços</option><option value="lt">1. GC Principal</option><option value="gc2">2. GC 2 (Dupla)</option><option value="bug">3. Canto de Tela (Bug)</option><option value="ticker">4. Tarja Principal</option><option value="live">5. Selo AO VIVO</option><option value="urgent">6. Plantão Urgente</option><option value="sidecard">7. Card QR Code</option><option value="topic">8. Card de Pauta</option><option value="social">9. Tarja Redes</option><option value="countdown">10. Cronômetro</option></select></div>
+          <div class="field-row"><label>Tamanho <span id="lbl-geo-scale">100%</span></label><input type="range" id="in-geo-scale" min="0.5" max="1.8" step="0.05" /></div>
+          <div class="field-row"><label>Horizontal (X) <span id="lbl-geo-x">0</span></label><input type="range" id="in-geo-x" min="-45" max="45" step="0.5" /></div>
+          <div class="field-row"><label>Vertical (Y) <span id="lbl-geo-y">0</span></label><input type="range" id="in-geo-y" min="-45" max="45" step="0.5" /></div>
+          <div class="grid-2" style="margin-bottom:8px;"><div class="field-row" style="margin:0;"><label>Base GC Principal</label><select id="in-lt-align"><option value="left">Esquerda</option><option value="center">Centro</option><option value="right">Direita</option></select></div><div class="field-row" style="margin:0;"><label>Canto do Bug</label><select id="in-bug-corner"><option value="corner-tr">Sup. Dir.</option><option value="corner-tl">Sup. Esq.</option><option value="corner-br">Inf. Dir.</option><option value="corner-bl">Inf. Esq.</option></select></div></div>
+          <div class="grid-2"><button class="btn-sm secondary" id="btn-geo-reset-one">↺ Zerar Este</button><button class="btn-sm danger" id="btn-geo-reset-all">↺ Zerar Todos</button></div>
+        </div>
+      </div>
+
+      <!-- ABA 4: TARJAS & LOGOMARCAS -->
+      <div id="tab-tarjas" class="sp-section">
+        <div class="sp-group">
+          <div class="sp-group-title">Logomarca Principal do Programa</div>
+          <div class="grid-2"><div class="field-row"><label>Tipo</label><select id="in-logo-mode"><option value="bora">Padrão Bora Caxias</option><option value="image">Imagem (PNG/SVG)</option><option value="custom-text">Outro Texto</option></select></div><div class="field-row"><label>Fundo</label><select id="in-logo-imgbg"><option value="none">Transparente</option><option value="silver">Prata</option><option value="white">Branco</option><option value="dark">Escuro</option></select></div></div>
+          <div id="logo-image-group"><div class="logo-dropzone" id="logo-dropzone"><div style="font-weight:700; color:#93c5fd;">📁 Clique ou arraste sua logo</div><img id="logo-preview-mini" class="logo-preview-mini" style="display:none;" alt="Prévia" /></div><input type="file" id="in-logo-file" accept="image/*" style="display:none;" /><div class="grid-2"><input type="text" id="in-logo-url" placeholder="Ou URL" style="background:#0f172a;color:#fff;border:1px solid #334155;border-radius:8px;padding:6px 8px;font-size:12px;" /><button class="btn-sm danger" id="btn-clear-logo-img">🗑 Remover</button></div></div>
+          <div id="logo-text-group" class="grid-2"><div class="field-row"><label>1ª Palavra</label><input type="text" id="in-logo-word1" /></div><div class="field-row"><label>2ª Palavra</label><input type="text" id="in-logo-word2" /></div></div>
+        </div>
+
+        <div class="sp-group">
+          <div class="sp-group-title">Tarja Principal + Logomarcas Correndo</div>
+          <div class="grid-2"><div class="field-row"><label>Esquerda Tarja</label><select id="in-ticker-leftmode"><option value="logo">Logo Programa</option><option value="logo+text">Logo + Texto</option><option value="text">Só Texto</option></select></div><div class="field-row"><label>Fundo Esquerda</label><select id="in-ticker-leftbg"><option value="silver">Prata</option><option value="gold">Ouro</option><option value="dark">Escuro</option><option value="white">Branco</option><option value="none">Transparente</option></select></div></div>
+          <div class="grid-2"><div class="field-row"><label>Texto Esq.</label><input type="text" id="in-ticker-label" /></div><div class="field-row"><label>Posição</label><select id="in-ticker-pos"><option value="bottom">Rodapé</option><option value="top">Topo</option></select></div></div>
+          <div class="field-row"><label>Logos dentro da tarja que corre:</label><select id="in-ticker-inlinemode"><option value="none">Não usar logos no meio</option><option value="between">Intercalar logos entre notícias</option></select></div>
+          <div id="inline-logos-box"><div class="inline-logos-grid" id="inline-logos-grid"></div><div class="grid-2" style="margin-bottom:8px;"><button class="btn-sm" id="btn-add-ticker-logo">➕ Enviar Logo p/ Correr</button><div class="field-row" style="margin:0;"><label>Altura <span id="lbl-tlogoh">1.85rem</span></label><input type="range" id="in-ticker-logoh" min="1.1" max="2.5" step="0.05" /></div></div><input type="file" id="in-ticker-logofile" accept="image/*" multiple style="display:none;" /></div>
+          <div class="grid-2"><div class="field-row"><label>Notícias Auto?</label><select id="in-ticker-newsmode"><option value="both">Auto + Manuais</option><option value="auto">Só Automático</option><option value="manual">Só Manual</option></select></div><div class="field-row" id="row-news-source"><label>Fonte</label><select id="in-ticker-source"><option value="caxias">Caxias e MA</option><option value="g1ma">G1 Maranhão</option><option value="g1br">Brasil G1</option><option value="custom">Outro RSS</option></select></div></div>
+          <div class="field-row" id="row-custom-rss" style="display:none;"><label>Link RSS</label><input type="text" id="in-ticker-rssurl" /></div>
+          <div id="row-news-actions" style="display:none; margin-bottom:8px;"><button class="btn-sm" id="btn-fetch-news">🔄 Buscar Notícias</button><span class="news-status" id="news-status-text">Pronto</span></div>
+          <div class="field-row"><label>Frases Manuais</label><textarea id="in-ticker-lines" rows="2"></textarea></div>
+          <div class="field-row"><label>Velocidade <span id="lbl-tspeed">32s</span></label><input type="range" id="in-tspeed" min="12" max="60" step="2" /></div>
+        </div>
+
+        <div class="sp-group"><div class="sp-group-title">➕ Inserir Novas Tarjas Extras</div><div id="extra-tickers-list"></div><button class="btn-sm gold" id="btn-add-extra-ticker">➕ Adicionar Nova Tarja</button></div>
+      </div>
+
+      <!-- ABA 5: CONEXÃO VMIX & QR CODE -->
+      <div id="tab-pair" class="sp-section">
+        <div class="sp-group"><div class="sp-group-title">1. Código da Sala</div><div class="grid-2"><div class="field-row" style="margin:0;"><input type="text" id="in-room-code" /></div><button class="btn-sm gold" id="btn-apply-room">🔗 Conectar</button></div></div>
+        <div class="sp-group"><div class="sp-group-title">2. Link para Colar no vMix (1920×1080)</div><div class="link-box" id="vmix-url-box">...</div><button class="btn-sm green" id="btn-copy-vmix">📋 Copiar Link para o vMix</button></div>
+        <div class="sp-group"><div class="sp-group-title">3. Outra Janela</div><div class="link-box" id="ctrl-url-box">...</div><div class="grid-2"><button class="btn-sm" id="btn-open-ctrl">↗ Nova Janela</button><button class="btn-sm secondary" id="btn-copy-ctrl">📋 Copiar</button></div></div>
+        <div class="sp-group"><div class="sp-group-title">4. Celular (QR Code)</div><div class="qr-pair-box"><img id="pair-qr-img" alt="QR" src="" /></div><div id="file-warning-box" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.4);padding:8px;border-radius:8px;font-size:11px;color:#fde68a;margin-bottom:8px;">⚠️ Para o celular abrir pelo QR Code, hospede este arquivo (ex: Netlify Drop) e cole a URL abaixo:</div><div class="field-row"><label>URL Pública / Wi-Fi</label><input type="text" id="in-public-base" placeholder="https://..." /></div></div>
+      </div>
+
+    </div>
+  </aside>
+
+  <script>
+    function cloneObj(o) { return JSON.parse(JSON.stringify(o)); }
+    function getParams() {
+      var res = {}, combined = (window.location.search || "") + "&" + (window.location.hash || "").replace(/^#/, "");
+      combined.replace(/^[?&]/, "").split("&").forEach(function(p) { if (!p) return; var kv = p.split("="); res[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || "1"); });
+      return res;
+    }
+
+    var PARAMS = getParams(), IS_VMIX = PARAMS.vmix === "1" || PARAMS.air === "1";
+    var savedRoom = localStorage.getItem("bora_room_code");
+    if (!savedRoom) { savedRoom = "BC-" + Math.floor(1000 + Math.random() * 9000); localStorage.setItem("bora_room_code", savedRoom); }
+    var ROOM_CODE = (PARAMS.sala || savedRoom).toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+
+    var CITIES = {
+      caxias:{name:"CAXIAS - MA",lat:-4.8589,lon:-43.3561}, codo:{name:"CODÓ - MA",lat:-4.4553,lon:-43.8856},
+      timon:{name:"TIMON - MA",lat:-5.0942,lon:-42.8367}, aldeias:{name:"ALDEIAS ALTAS - MA",lat:-4.6278,lon:-43.4706},
+      coelho:{name:"COELHO NETO - MA",lat:-4.2567,lon:-43.0128}, saoluis:{name:"SÃO LUÍS - MA",lat:-2.5307,lon:-44.3068},
+      teresina:{name:"TERESINA - PI",lat:-5.0892,lon:-42.8016}
+    };
+    var RSS_SOURCES = {
+      caxias: "https://news.google.com/rss/search?q=Caxias+Maranhao+OR+Maranhao&hl=pt-BR&gl=BR&ceid=BR:pt-419",
+      g1ma:   "https://g1.globo.com/rss/g1/ma/maranhao/",
+      g1br:   "https://g1.globo.com/rss/g1/"
+    };
+    var MOD_NAMES = {
+      lt:"GC Principal", gc2:"GC 2 Dupla", bug:"Canto de Tela", ticker:"Tarja Rodapé", live:"Selo AO VIVO",
+      urgent:"Plantão Urgente", sidecard:"Card QR Code", topic:"Card de Pauta", social:"Tarja Redes",
+      countdown:"Cronômetro", wWeather:"Previsão do Tempo", wMatch:"Placar de Jogos", wPoll:"Enquete Ao Vivo", wMarket:"Economia & Preços"
+    };
+
+    function defGeo() {
+      var o = {};
+      Object.keys(MOD_NAMES).forEach(function(k) { o[k] = { scale:1, x:0, y:0 }; });
+      return o;
+    }
+    function defRand() {
+      var o = {};
+      Object.keys(MOD_NAMES).forEach(function(k) { o[k] = false; });
+      return o;
+    }
+
+    var DEFAULT_STATE = {
+      rev: 1, publicBase: "",
+      visible: { lt:true, gc2:false, bug:false, ticker:true, live:false, urgent:false, sidecard:false, topic:false, social:false, countdown:false, wWeather:false, wMatch:false, wPoll:false, wMarket:false },
+      randEnabled: defRand(),
+      randCfg: { staySec: 10, minWaitSec: 12, maxWaitSec: 30 },
+      geo: defGeo(),
+      logo: { mode:"bora", imgDataUrl:"", imgUrl:"", imgBg:"none", ltSize:3.0, bugSize:3.0, word1:"BORA", word2:"CAXIAS", word1Style:"gold" },
+      lt: {
+        topShow:"1", kicker:"", topC1:"#ffbe16", topC2:"#f39000", topText:"#162338", topWidthMode:"pct", topWidthPct:88, topHeight:1.55, topSlanted:"0",
+        title:"@bandleste      @augusto_guto", subtitle:"", upper:"0", borderGold:"0", midC1:"#a4bdd6", midC2:"#ffffff", midText:"#000000", midSub:"#334155",
+        midMinW:46, midPadV:0.42, titleSize:1.9, subSize:1.0, logoPos:"bottom-left", logoBadgeScale:1, align:"left"
+      },
+      wWeather: { mode:"auto", city:"caxias", mcity:"CAXIAS - MA", mtheme:"cloudy", mtemp:34, mmax:36, mmin:23, mcond:"Nublado / Pancadas", mhum:49, mrain:38, mwind:11 },
+      wMatch: {
+        mode:"auto", autoLeague:"bra.1", selectedIdx:0,
+        league:"⚽ BRASILEIRÃO SÉRIE A", status:"RODADA 38", na:"FLAMENGO", ca:"FLA", cola:"#dc2626", loga:"", sa:0,
+        nb:"CHAPECOENSE", cb:"CHA", colb:"#16a34a", logb:"", sb:0, foot:"HOJE • 21:30 • MARACANÃ"
+      },
+      wPoll: { q:"O trânsito melhorou no Centro de Caxias?", o1:"Sim, melhorou", p1:64, o2:"Ainda precisa melhorar", p2:28, o3:"Não sei opinar", p3:8 },
+      wMarket: { mode:"all", title:"💵 ECONOMIA & PREÇOS (MA)", gas:"R$ 131,42", gasolina:"R$ 6,35", etanol:"R$ 4,90", lines:["Dólar | R$ 5,57 | ▲ +0,33%"] },
+      gc2: { tag:"ENTREVISTADO", title:"DR. CARLOS ALMEIDA", sub:"Médico • Caxias — MA" },
+      topic: { head:"📌 EM PAUTA AGORA", lines:["Saúde nos bairros de Caxias", "Atendimento nas UBS", "Dicas de prevenção"] },
+      social: { text:"📸 @bandleste   •   📱 WhatsApp (99) 99999-0000   •   ▶️ Bora Caxias" },
+      countdown: { label:"VOLTAMOS EM", mins:2, endAt:0 },
+      bug: { corner:"corner-tr", showInfo:"1", tempOverride:"auto" },
+      ticker: {
+        leftMode:"logo", leftBg:"silver", label:"NOTÍCIAS", pos:"bottom", speed:32, inlineMode:"none", inlineLogos:[], inlineLogoH:1.85,
+        newsMode:"both", newsSource:"caxias", customRssUrl:"",
+        lines:["Acompanhe o Bora Caxias ao vivo com as principais notícias do Leste Maranhense", "Participe enviando sua mensagem pelo WhatsApp"]
+      },
+      extraTickers: [],
+      live: { status:"AO VIVO", location:"CAXIAS — MA", side:"left" },
+      urgent: { tag:"🚨 PLANTÃO URGENTE", msg:"ACOMPANHE AGORA AS ÚLTIMAS INFORMAÇÕES EM CAXIAS" },
+      sidecard: { header:"PARTICIPE AO VIVO", qrLink:"https://wa.me/5599999990000", qrCustomDataUrl:"", cta:"WHATSAPP (99) 99999-0000", sub:"Aponte a câmera e participe!", pos:"right" },
+      style: { previewBg:"preview-black", opacity:0.98, animType:"anim-slide", animSpeed:0.55, globalScale:1 },
+      activeGcIndex: 0,
+      gcPlaylist: [
+        { kicker:"", title:"@bandleste      @augusto_guto", subtitle:"" },
+        { kicker:"AO VIVO", title:"BORA CAXIAS NO AR", subtitle:"Informação e serviço para todo o Leste Maranhense" },
+        { kicker:"ENTREVISTA", title:"MARIA CLARA MENDES", subtitle:"Secretária Municipal de Saúde • Caxias — MA" }
+      ]
+    };
+
+    var STORAGE_KEY = "bora_caxias_live_v8_" + ROOM_CODE;
+    var state = loadState();
+    var liveTempText = "34°C";
+    var weatherCache = { temp:34, max:36, min:23, hum:49, rain:38, wind:11, cond:"Nublado / Pancadas", theme:"cloudy" };
+    var marketLiveCache = [
+      { name:"Dólar Comercial", val:"R$ 5,57", chg:"▲ +0,33%", dir:"up" },
+      { name:"Euro", val:"R$ 6,06", chg:"▲ +0,27%", dir:"up" },
+      { name:"Bitcoin", val:"R$ 528.400", chg:"▲ +1,10%", dir:"up" }
+    ];
+    var autoMatchesList = [
+      { league:"⚽ BRASILEIRÃO SÉRIE A", status:"HOJE 21:30", na:"FLAMENGO", ca:"FLA", cola:"#dc2626", loga:"", sa:0, nb:"CHAPECOENSE", cb:"CHA", colb:"#16a34a", logb:"", sb:0, foot:"RODADA 38 • MARACANÃ" },
+      { league:"⚽ BRASILEIRÃO SÉRIE A", status:"HOJE 21:30", na:"REMO", ca:"REM", cola:"#1e3a8a", loga:"", sa:0, nb:"CORINTHIANS", cb:"COR", colb:"#111827", logb:"", sb:0, foot:"RODADA 38 • MANGUEIRÃO" },
+      { league:"⚽ BRASILEIRÃO SÉRIE A", status:"HOJE 21:30", na:"PALMEIRAS", ca:"PAL", cola:"#15803d", loga:"", sa:0, nb:"CORITIBA", cb:"CFC", colb:"#166534", logb:"", sb:0, foot:"RODADA 38 • ALLIANZ PARQUE" }
+    ];
+    var autoNewsLines = [];
+    var selectedGeoKey = "wWeather";
+
+    function loadState() {
+      try { var s = localStorage.getItem(STORAGE_KEY); return s ? mergeState(JSON.parse(s)) : cloneObj(DEFAULT_STATE); }
+      catch (e) { return cloneObj(DEFAULT_STATE); }
+    }
+    function mergeState(p) {
+      var g = defGeo();
+      if (p.geo) Object.keys(g).forEach(function(k) { if (p.geo[k]) g[k] = Object.assign({}, g[k], p.geo[k]); });
+      return {
+        rev: p.rev || 1, publicBase: p.publicBase || "",
+        visible: Object.assign({}, DEFAULT_STATE.visible, p.visible || {}),
+        randEnabled: Object.assign(defRand(), p.randEnabled || {}),
+        randCfg: Object.assign({}, DEFAULT_STATE.randCfg, p.randCfg || {}),
+        geo: g,
+        logo: Object.assign({}, DEFAULT_STATE.logo, p.logo || {}),
+        lt: Object.assign({}, DEFAULT_STATE.lt, p.lt || {}),
+        wWeather: Object.assign({}, DEFAULT_STATE.wWeather, p.wWeather || {}),
+        wMatch: Object.assign({}, DEFAULT_STATE.wMatch, p.wMatch || {}),
+        wPoll: Object.assign({}, DEFAULT_STATE.wPoll, p.wPoll || {}),
+        wMarket: Object.assign({}, DEFAULT_STATE.wMarket, p.wMarket || {}),
+        gc2: Object.assign({}, DEFAULT_STATE.gc2, p.gc2 || {}),
+        topic: Object.assign({}, DEFAULT_STATE.topic, p.topic || {}),
+        social: Object.assign({}, DEFAULT_STATE.social, p.social || {}),
+        countdown: Object.assign({}, DEFAULT_STATE.countdown, p.countdown || {}),
+        bug: Object.assign({}, DEFAULT_STATE.bug, p.bug || {}),
+        ticker: Object.assign({}, DEFAULT_STATE.ticker, p.ticker || {}),
+        extraTickers: Array.isArray(p.extraTickers) ? p.extraTickers : [],
+        live: Object.assign({}, DEFAULT_STATE.live, p.live || {}),
+        urgent: Object.assign({}, DEFAULT_STATE.urgent, p.urgent || {}),
+        sidecard: Object.assign({}, DEFAULT_STATE.sidecard, p.sidecard || {}),
+        style: Object.assign({}, DEFAULT_STATE.style, p.style || {}),
+        activeGcIndex: typeof p.activeGcIndex === "number" ? p.activeGcIndex : 0,
+        gcPlaylist: Array.isArray(p.gcPlaylist) ? p.gcPlaylist : cloneObj(DEFAULT_STATE.gcPlaylist)
+      };
+    }
+
+    // =========================================================
+    // MOTOR DE APARIÇÃO ALEATÓRIA AUTOMÁTICA
+    // =========================================================
+    var randPhase = "idle"; // idle | showing | waiting
+    var randCurrentTarget = null; // { type:'mod'|'extra', keyOrIdx }
+    var randLastKey = "";
+    var randSecondsLeft = 0;
+
+    function getRandomPool() {
+      var pool = [];
+      Object.keys(state.randEnabled).forEach(function(k) {
+        if (state.randEnabled[k]) pool.push({ type:"mod", key:k, label: MOD_NAMES[k] || k });
+      });
+      state.extraTickers.forEach(function(t, idx) {
+        if (t.randAuto) pool.push({ type:"extra", idx:idx, key:"extra_" + idx, label: t.name || ("Tarja " + (idx+1)) });
+      });
+      return pool;
+    }
+
+    function hideCurrentRandomTarget() {
+      if (!randCurrentTarget) return;
+      if (randCurrentTarget.type === "mod") {
+        // Só oculta se ainda estiver com o Aleatório ligado
+        if (state.randEnabled[randCurrentTarget.key]) state.visible[randCurrentTarget.key] = false;
+      } else if (randCurrentTarget.type === "extra") {
+        var t = state.extraTickers[randCurrentTarget.idx];
+        if (t && t.randAuto) t.visible = false;
+      }
+      randCurrentTarget = null;
+    }
+
+    function triggerRandomAppearanceNow() {
+      var pool = getRandomPool();
+      if (!pool.length) { randPhase = "idle"; randCurrentTarget = null; updateRandStatusUI(); return; }
+
+      hideCurrentRandomTarget();
+
+      // Escolhe aleatoriamente evitando repetir o último quando houver 2+
+      var candidates = pool.length > 1 ? pool.filter(function(p) { return p.key !== randLastKey; }) : pool;
+      var chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      randLastKey = chosen.key;
+      randCurrentTarget = chosen;
+
+      if (chosen.type === "mod") state.visible[chosen.key] = true;
+      else if (state.extraTickers[chosen.idx]) state.extraTickers[chosen.idx].visible = true;
+
+      randPhase = "showing";
+      randSecondsLeft = Math.max(3, Number(state.randCfg.staySec || 10));
+      renderAll(false);
+      broadcastState(true);
+      updateRandStatusUI();
+    }
+
+    function scheduleRandomWait() {
+      hideCurrentRandomTarget();
+      var pool = getRandomPool();
+      if (!pool.length) { randPhase = "idle"; updateRandStatusUI(); return; }
+      var mn = Math.max(2, Number(state.randCfg.minWaitSec || 10));
+      var mx = Math.max(mn, Number(state.randCfg.maxWaitSec || 30));
+      randPhase = "waiting";
+      randSecondsLeft = mn + Math.floor(Math.random() * (mx - mn + 1));
+      renderAll(false);
+      broadcastState(true);
+      updateRandStatusUI();
+    }
+
+    function updateRandStatusUI() {
+      var lbl = document.getElementById("rand-status-lbl");
+      if (!lbl) return;
+      var pool = getRandomPool();
+      if (!pool.length) {
+        lbl.textContent = "Ligue '🔀 Auto' em qualquer GC/Widget abaixo para sortear.";
+      } else if (randPhase === "showing" && randCurrentTarget) {
+        lbl.textContent = "📺 No ar agora: " + randCurrentTarget.label + " (sai em " + randSecondsLeft + "s)";
+      } else if (randPhase === "waiting") {
+        lbl.textContent = "⏳ Próximo sorteio aleatório em " + randSecondsLeft + "s (" + pool.length + " ativos)";
+      } else {
+        lbl.textContent = "⏳ Iniciando sorteio (" + pool.length + " itens)...";
+      }
+    }
+
+    setInterval(function() {
+      if (IS_VMIX) return;
+      var pool = getRandomPool();
+      if (!pool.length) {
+        if (randPhase !== "idle") { hideCurrentRandomTarget(); randPhase = "idle"; renderAll(false); broadcastState(true); }
+        updateRandStatusUI();
+        return;
+      }
+      if (randPhase === "idle") {
+        randPhase = "waiting";
+        randSecondsLeft = 2;
+      } else {
+        randSecondsLeft--;
+        if (randSecondsLeft <= 0) {
+          if (randPhase === "showing") scheduleRandomWait();
+          else triggerRandomAppearanceNow();
+        }
+      }
+      updateRandStatusUI();
+    }, 1000);
+
+    // =========================================================
+    // MQTT SYNC
+    // =========================================================
+    var mqttClient = null, mqttConnected = false, bc = null, MY_ID = "id_" + Math.random().toString(36).slice(2, 9), publishTimer = null;
+    try { bc = new BroadcastChannel("bora_caxias_room_" + ROOM_CODE); } catch (e) {}
+    function setConnStatus(ok, text) { var pill = document.getElementById("conn-pill"); if (pill) { pill.classList.toggle("ok", ok); pill.textContent = text; } }
+
+    function connectSync() {
+      var topic = "boracaxias/vmix/v5/" + ROOM_CODE + "/state";
+      if (bc) bc.onmessage = function(ev) { if (ev.data && ev.data.rev > state.rev) { state = mergeState(ev.data); renderAll(true); } };
+      if (typeof mqtt === "undefined") { setConnStatus(false, "Local (" + ROOM_CODE + ")"); return; }
+      var brokers = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"], bIdx = 0;
+      function tryBroker() {
+        if (mqttClient) { try { mqttClient.end(true); } catch (e) {} }
+        setConnStatus(false, "Conectando...");
+        mqttClient = mqtt.connect(brokers[bIdx], { clientId: "bc_" + (IS_VMIX ? "vmix_" : "ctrl_") + Math.random().toString(16).slice(2, 8), clean: true, connectTimeout: 8000, reconnectPeriod: 4000 });
+        mqttClient.on("connect", function() { mqttConnected = true; setConnStatus(true, "🟢 Ao Vivo (" + ROOM_CODE + ")"); mqttClient.subscribe(topic); });
+        mqttClient.on("message", function(t, msg) {
+          if (t !== topic) return;
+          try { var inc = JSON.parse(msg.toString()); if (inc && inc.sender !== MY_ID && inc.rev >= state.rev) { state = mergeState(inc); renderAll(true); } } catch (e) {}
+        });
+        mqttClient.on("error", function() { mqttConnected = false; if (bIdx < brokers.length - 1) { bIdx++; tryBroker(); } else setConnStatus(false, "Sem Rede"); });
+      }
+      tryBroker();
+    }
+
+    function broadcastState(immediate) {
+      state.rev = Date.now(); state.sender = MY_ID;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      if (bc) { try { bc.postMessage(state); } catch (e) {} }
+      var sendMqtt = function() { if (mqttClient && mqttConnected) mqttClient.publish("boracaxias/vmix/v5/" + ROOM_CODE + "/state", JSON.stringify(state), { qos: 0, retain: true }); };
+      clearTimeout(publishTimer);
+      if (immediate) sendMqtt(); else publishTimer = setTimeout(sendMqtt, 180);
+    }
+
+    // =========================================================
+    // BUSCA DA INTERNET (TEMPO, JOGOS ESPN, COTAÇÕES, RSS)
+    // =========================================================
+    function getWeatherSvg(theme) {
+      if (theme === "sun") return '<svg viewBox="0 0 100 100"><g class="ww-rays" stroke="#ffd426" stroke-width="5" stroke-linecap="round"><line x1="50" y1="8" x2="50" y2="18"/><line x1="50" y1="82" x2="50" y2="92"/><line x1="8" y1="50" x2="18" y2="50"/><line x1="82" y1="50" x2="92" y2="50"/><line x1="20" y1="20" x2="27" y2="27"/><line x1="73" y1="73" x2="80" y2="80"/><line x1="80" y1="20" x2="73" y2="27"/><line x1="27" y1="73" x2="20" y2="80"/></g><circle cx="50" cy="50" r="22" fill="#ffb703"/></svg>';
+      if (theme === "rain") return '<svg viewBox="0 0 110 100"><g class="ww-cloud"><path d="M26 62h54a15 15 0 0 0 2-29.8A20 20 0 0 0 42 26a17 17 0 0 0-16 36z" fill="#94a3b8"/></g><g stroke="#60a5fa" stroke-width="4" stroke-linecap="round"><line x1="36" y1="70" x2="31" y2="84"/><line x1="55" y1="70" x2="50" y2="84"/><line x1="74" y1="70" x2="69" y2="84"/></g></svg>';
+      if (theme === "night") return '<svg viewBox="0 0 100 100"><path d="M62 20a28 28 0 1 0 20 48 23 23 0 0 1-20-48z" fill="#ffd426"/><circle cx="75" cy="28" r="2.5" fill="#fff"/></svg>';
+      return '<svg viewBox="0 0 110 100"><circle cx="38" cy="38" r="18" fill="#ffb703"/><g class="ww-cloud"><path d="M28 74h52a15 15 0 0 0 2-29.8A20 20 0 0 0 42 38a17 17 0 0 0-14 36z" fill="#f1f5f9"/></g></svg>';
+    }
+
+    function fetchWidgetWeather() {
+      var c = CITIES[state.wWeather.city] || CITIES.caxias;
+      fetch("https://api.open-meteo.com/v1/forecast?latitude=" + c.lat + "&longitude=" + c.lon + "&current=temperature_2m,relative_humidity_2m,is_day,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FFortaleza")
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (!d || !d.current) return;
+          var code = d.current.weather_code, isDay = d.current.is_day;
+          var theme = (!isDay && code <= 2) ? "night" : code === 0 ? "sun" : code >= 51 ? "rain" : "cloudy";
+          var cond = theme === "night" ? "Noite Limpa" : theme === "sun" ? "Céu Limpo e Sol" : theme === "rain" ? "Chuva na Região" : "Sol com Nuvens";
+          weatherCache = {
+            temp: Math.round(d.current.temperature_2m), hum: Math.round(d.current.relative_humidity_2m),
+            wind: Math.round(d.current.wind_speed_10m), max: Math.round(d.daily.temperature_2m_max[0]),
+            min: Math.round(d.daily.temperature_2m_min[0]), rain: d.daily.precipitation_probability_max[0] || 15,
+            cond: cond, theme: theme
+          };
+          if ((state.wWeather.city || "caxias") === "caxias") liveTempText = weatherCache.temp + "°C";
+          renderAll(true);
+        }).catch(function() {});
+    }
+
+    function fetchMatchesAuto() {
+      var lg = state.wMatch.autoLeague || "bra.1";
+      var stEl = document.getElementById("wm-auto-status");
+      if (stEl) stEl.textContent = "Buscando jogos ao vivo...";
+      fetch("https://site.api.espn.com/apis/site/v2/sports/soccer/" + encodeURIComponent(lg) + "/scoreboard?lang=pt")
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (!d || !Array.isArray(d.events) || !d.events.length) throw new Error("Sem jogos");
+          var leagueName = (d.leagues && d.leagues[0] && (d.leagues[0].shortName || d.leagues[0].name)) || "FUTEBOL";
+          var parsed = d.events.map(function(ev) {
+            var comp = ev.competitions && ev.competitions[0];
+            if (!comp || !comp.competitors || comp.competitors.length < 2) return null;
+            var home = comp.competitors.filter(function(c) { return c.homeAway === "home"; })[0] || comp.competitors[0];
+            var away = comp.competitors.filter(function(c) { return c.homeAway === "away"; })[0] || comp.competitors[1];
+            var stObj = (comp.status && comp.status.type) || {};
+            var statusLbl = stObj.state === "in" ? ("🔴 AO VIVO " + (comp.status.displayClock || "")) :
+                            stObj.state === "post" ? "ENCERRADO" :
+                            new Date(ev.date).toLocaleString("pt-BR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
+            var venue = (comp.venue && comp.venue.fullName) ? comp.venue.fullName : "";
+            return {
+              league: "⚽ " + leagueName.toUpperCase(), status: statusLbl.toUpperCase(),
+              na: (home.team.shortDisplayName || home.team.displayName || "TIME A").toUpperCase(),
+              ca: (home.team.abbreviation || "T1").slice(0, 3).toUpperCase(),
+              cola: home.team.color ? ("#" + home.team.color) : "#dc2626", loga: home.team.logo || "", sa: parseInt(home.score || 0, 10),
+              nb: (away.team.shortDisplayName || away.team.displayName || "TIME B").toUpperCase(),
+              cb: (away.team.abbreviation || "T2").slice(0, 3).toUpperCase(),
+              colb: away.team.color ? ("#" + away.team.color) : "#2563eb", logb: away.team.logo || "", sb: parseInt(away.score || 0, 10),
+              foot: (stObj.shortDetail || "") + (venue ? " • " + venue.toUpperCase() : "")
+            };
+          }).filter(Boolean);
+          if (parsed.length) {
+            autoMatchesList = parsed;
+            if (state.wMatch.selectedIdx >= autoMatchesList.length) state.wMatch.selectedIdx = 0;
+            if (stEl) stEl.textContent = "✅ " + parsed.length + " jogos carregados!";
+            renderAll(true);
+          }
+        }).catch(function() { if (stEl) stEl.textContent = "⚠️ Exibindo jogos salvos."; });
+    }
+
+    function fetchMarketLive() {
+      fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,BTC-BRL")
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          var arr = [];
+          function add(k, label, dec) {
+            if (!d[k]) return;
+            var v = parseFloat(d[k].bid), pct = parseFloat(d[k].pctChange);
+            arr.push({ name:label, val:"R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits:dec, maximumFractionDigits:dec }), chg:(pct >= 0 ? "▲ +" : "▼ ") + pct.toFixed(2).replace(".", ",") + "%", dir:pct > 0 ? "up" : pct < 0 ? "down" : "eq" });
+          }
+          add("USDBRL", "Dólar Comercial", 2); add("EURBRL", "Euro", 2); add("BTCBRL", "Bitcoin", 0);
+          if (arr.length) { marketLiveCache = arr; renderAll(true); }
+        }).catch(function() {});
+    }
+
+    function escapeHtml(str) { return String(str || "").replace(/[&<>"']/g, function(m) { return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[m]; }); }
+    function getActiveLogoSrc() { return state.logo.imgDataUrl || state.logo.imgUrl || ""; }
+
+    function buildLogoHtml(isLarge, forTicker) {
+      var imgSrc = getActiveLogoSrc();
+      if (state.logo.mode === "image" && imgSrc) {
+        if (forTicker) return '<img class="ticker-logo-img" src="' + escapeHtml(imgSrc) + '" alt="Logo" />';
+        return '<div class="lt-img-badge bg-' + state.logo.imgBg + '"><img src="' + escapeHtml(imgSrc) + '" alt="Logo" /></div>';
+      }
+      var w1 = state.logo.mode === "custom-text" ? (state.logo.word1 || "PROGRAMA") : "BORA";
+      var w2 = state.logo.mode === "custom-text" ? (state.logo.word2 || "AO VIVO") : "CAXIAS";
+      var clsW1 = (state.logo.mode === "custom-text" && state.logo.word1Style !== "gold") ? (" solid-" + state.logo.word1Style) : "";
+      return '<div class="bora-badge-2part' + (isLarge ? ' size-large' : '') + '"><div class="bb-left"><span class="bb-word1' + clsW1 + '">' + escapeHtml(w1) + '</span></div><div class="bb-right"><span class="bb-word2">' + escapeHtml(w2) + '</span></div></div>';
+    }
+
+    function buildTickerMarqueeHtml(linesArray, useInlineLogos) {
+      var logos = state.ticker.inlineLogos || [];
+      if (!useInlineLogos || state.ticker.inlineMode === "none") return linesArray.map(escapeHtml).join('<span class="ticker-sep">•</span>');
+      var out = [];
+      for (var i = 0; i < linesArray.length; i++) {
+        out.push('<span>' + escapeHtml(linesArray[i]) + '</span>');
+        if (logos.length) out.push('<img class="ticker-inline-logo" src="' + escapeHtml(logos[i % logos.length]) + '" alt="Logo" />');
+        else {
+          var progSrc = getActiveLogoSrc();
+          if (state.logo.mode === "image" && progSrc) out.push('<img class="ticker-inline-logo" src="' + escapeHtml(progSrc) + '" alt="Logo" />');
+          else out.push('<span class="ticker-sep">•</span>' + buildLogoHtml(false, true) + '<span class="ticker-sep">•</span>');
+        }
+      }
+      return out.join("");
+    }
+
+    function renderExtraTickers() {
+      var stage = document.getElementById("extra-tickers-stage"); stage.innerHTML = "";
+      state.extraTickers.forEach(function(t) {
+        var wrap = document.createElement("div");
+        wrap.className = "ov-anchor " + (t.pos === "top" ? "from-top" : "from-bottom");
+        wrap.style.left = "0"; wrap.style.right = "0";
+        if (t.pos === "top") wrap.style.top = (t.offsetY || 0) + "rem";
+        else if (t.pos === "above-main") wrap.style.bottom = (3.0 + (t.offsetY || 0)) + "rem";
+        else wrap.style.bottom = (t.offsetY || 0) + "rem";
+        wrap.style.zIndex = 39;
+        var mod = document.createElement("div"); mod.className = "ov-module" + (t.visible ? " visible" : "");
+        var inner = document.createElement("div"); inner.className = "ov-inner";
+        inner.style.transform = "translateX(" + (t.offsetX || 0) + "rem) scale(" + (t.scale || 1) + ")";
+        var bar = document.createElement("div"); bar.className = "ticker-bar";
+        bar.style.background = "linear-gradient(90deg, " + (t.bg1 || "#0f172a") + ", " + (t.bg2 || "#1e3a8a") + ")";
+        bar.style.borderColor = t.accent || "#ffd426";
+        var labelHtml = (t.tag && t.tag.trim()) ? '<div class="ticker-label" style="background:' + (t.accent || "#ffd426") + ';color:#162338;">' + escapeHtml(t.tag) + '</div>' : '';
+        var lines = (t.text || "").split("\n").filter(function(x) { return x.trim(); });
+        var contentHtml = buildTickerMarqueeHtml(lines.length ? lines : ["Nova Tarja"], !!t.useLogos);
+        bar.innerHTML = t.mode === "static"
+          ? (labelHtml + '<div class="ticker-static-content" style="color:' + (t.textColor || "#fff") + ';">' + contentHtml + '</div>')
+          : (labelHtml + '<div class="ticker-marquee"><div class="ticker-content" style="color:' + (t.textColor || "#fff") + ';--ticker-speed:' + (t.speed || 28) + 's;">' + contentHtml + '</div></div>');
+        inner.appendChild(bar); mod.appendChild(inner); wrap.appendChild(mod); stage.appendChild(wrap);
+      });
+    }
+
+    function applyAllGeometries() {
+      Object.keys(state.geo).forEach(function(k) {
+        var el = document.getElementById("inner-" + k); if (!el) return;
+        var g = state.geo[k]; el.style.transform = "translate(" + g.x + "rem, " + g.y + "rem) scale(" + g.scale + ")";
+      });
+    }
+
+    function getCombinedTickerLines() {
+      var manual = state.ticker.lines.filter(function(l) { return l.trim(); });
+      if (state.ticker.newsMode === "auto") return autoNewsLines.length ? autoNewsLines : (manual.length ? manual : ["Carregando notícias..."]);
+      if (state.ticker.newsMode === "both") return manual.concat(autoNewsLines);
+      return manual;
+    }
+
+    function fetchTickerNews() {
+      var rssUrl = state.ticker.newsSource === "custom" ? state.ticker.customRssUrl.trim() : (RSS_SOURCES[state.ticker.newsSource] || RSS_SOURCES.caxias);
+      var st = document.getElementById("news-status-text");
+      if (!rssUrl) return;
+      if (st) st.textContent = "Buscando...";
+      fetch("https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent(rssUrl))
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.status === "ok" && d.items && d.items.length) {
+            autoNewsLines = d.items.slice(0, 12).map(function(i) { return (i.title || "").trim(); }).filter(Boolean);
+            if (st) st.textContent = "✅ " + autoNewsLines.length + " notícias!";
+            renderAll(true);
+          }
+        }).catch(function() { if (st) st.textContent = "⚠️ Falha RSS."; });
+    }
+
+    function renderAll(fromRemote) {
+      document.body.className = (IS_VMIX ? "vmix-mode " : ("controller-mode " + state.style.previewBg + " ")) + state.style.animType;
+      if (!state.visible.ticker || state.ticker.pos === "top") document.body.classList.add("no-ticker");
+
+      var root = document.documentElement.style;
+      root.setProperty("--lt-top-c1", state.lt.topC1); root.setProperty("--lt-top-c2", state.lt.topC2); root.setProperty("--lt-top-text", state.lt.topText);
+      root.setProperty("--lt-top-width", state.lt.topWidthMode === "auto" ? "auto" : (state.lt.topWidthPct + "%"));
+      root.setProperty("--lt-top-height", state.lt.topHeight + "rem");
+      root.setProperty("--lt-mid-c1", state.lt.midC1); root.setProperty("--lt-mid-c2", state.lt.midC2);
+      root.setProperty("--lt-mid-text", state.lt.midText); root.setProperty("--lt-mid-sub", state.lt.midSub);
+      root.setProperty("--lt-mid-minw", state.lt.midMinW + "rem"); root.setProperty("--lt-mid-padv", state.lt.midPadV + "rem");
+      root.setProperty("--lt-title-size", state.lt.titleSize + "rem"); root.setProperty("--lt-sub-size", state.lt.subSize + "rem");
+      root.setProperty("--lt-logo-badge-scale", state.lt.logoBadgeScale);
+      root.setProperty("--bg-opacity", state.style.opacity); root.setProperty("--global-scale", state.style.globalScale);
+      root.setProperty("--anim-speed", state.style.animSpeed + "s");
+      root.setProperty("--logo-lt-size", state.logo.ltSize + "rem"); root.setProperty("--logo-bug-size", state.logo.bugSize + "rem");
+      root.setProperty("--ticker-speed", state.ticker.speed + "s"); root.setProperty("--ticker-logo-h", state.ticker.inlineLogoH + "rem");
+
+      Object.keys(state.visible).forEach(function(k) {
+        var mod = document.getElementById("mod-" + k); if (mod) mod.classList.toggle("visible", !!state.visible[k]);
+      });
+
+      ["top", "left", "bottom"].forEach(function(p) { var el = document.getElementById("lt-logo-" + p); el.classList.add("hidden"); el.innerHTML = ""; });
+      if (state.lt.logoPos === "top-left") { var t = document.getElementById("lt-logo-top"); t.classList.remove("hidden"); t.innerHTML = buildLogoHtml(false, false); }
+      else if (state.lt.logoPos === "left") { var l = document.getElementById("lt-logo-left"); l.classList.remove("hidden"); l.innerHTML = buildLogoHtml(true, false); }
+      else if (state.lt.logoPos === "bottom-left") { var b = document.getElementById("lt-logo-bottom"); b.classList.remove("hidden"); b.innerHTML = buildLogoHtml(false, false); }
+
+      var bugArea = document.getElementById("bug-logo-area"), imgSrc = getActiveLogoSrc();
+      bugArea.innerHTML = (state.logo.mode === "image" && imgSrc)
+        ? '<div class="bug-img-box bg-' + state.logo.imgBg + '"><img class="bug-custom-img" src="' + escapeHtml(imgSrc) + '" alt="Logo" /></div>'
+        : buildLogoHtml(true, false);
+
+      var tLabel = document.getElementById("ticker-label");
+      tLabel.className = "ticker-label bg-" + state.ticker.leftBg;
+      if (state.ticker.leftMode === "logo") { tLabel.classList.add("logo-only"); tLabel.innerHTML = buildLogoHtml(false, true); }
+      else if (state.ticker.leftMode === "logo+text") { tLabel.innerHTML = buildLogoHtml(false, true) + (state.ticker.label.trim() ? '<span class="ticker-divider"></span><span>' + escapeHtml(state.ticker.label) + '</span>' : ''); }
+      else { tLabel.textContent = state.ticker.label || "NOTÍCIAS"; }
+
+      var ancLt = document.getElementById("anc-lt");
+      ancLt.className = "ov-anchor anc-lt from-bottom" + (state.lt.align === "center" ? " align-center" : state.lt.align === "right" ? " align-right from-right" : "");
+      var tb = document.getElementById("lt-topbar"); tb.textContent = state.lt.kicker; tb.classList.toggle("hidden", state.lt.topShow === "0");
+      tb.classList.toggle("auto-w", state.lt.topWidthMode === "auto"); tb.classList.toggle("slanted", state.lt.topSlanted === "1");
+      document.getElementById("lt-mid-bar").classList.toggle("border-gold", state.lt.borderGold === "1");
+      var tit = document.getElementById("lt-title"); tit.textContent = state.lt.title; tit.classList.toggle("upper", state.lt.upper === "1");
+      var sub = document.getElementById("lt-subtitle"); sub.textContent = state.lt.subtitle; sub.classList.toggle("hidden", !state.lt.subtitle.trim());
+
+      var g2t = document.getElementById("gc2-tag"); g2t.textContent = state.gc2.tag; g2t.classList.toggle("hidden", !state.gc2.tag.trim());
+      document.getElementById("gc2-title").textContent = state.gc2.title; document.getElementById("gc2-sub").textContent = state.gc2.sub;
+
+      var ancBug = document.getElementById("anc-bug");
+      ancBug.className = "ov-anchor anc-bug " + state.bug.corner + (state.bug.corner.slice(-1) === "r" ? " from-right" : "");
+      document.getElementById("bug-info-row").classList.toggle("hidden", state.bug.showInfo === "0");
+      document.getElementById("bug-temp").textContent = (state.bug.tempOverride && state.bug.tempOverride.toLowerCase() !== "auto") ? state.bug.tempOverride : liveTempText;
+
+      var ancTick = document.getElementById("anc-ticker");
+      ancTick.className = "ov-anchor anc-ticker " + (state.ticker.pos === "top" ? "pos-top from-top" : "from-bottom");
+      var newTickHtml = buildTickerMarqueeHtml(getCombinedTickerLines(), true), tickEl = document.getElementById("ticker-content");
+      if (tickEl.innerHTML !== newTickHtml) tickEl.innerHTML = newTickHtml;
+
+      document.getElementById("anc-live").className = "ov-anchor anc-live" + (state.live.side === "right" ? " pos-right from-right" : "");
+      document.getElementById("live-status-text").textContent = state.live.status; document.getElementById("live-location-text").textContent = state.live.location;
+      document.getElementById("urgent-tag").textContent = state.urgent.tag; document.getElementById("urgent-msg").textContent = state.urgent.msg;
+
+      document.getElementById("anc-sidecard").className = "ov-anchor anc-sidecard" + (state.sidecard.pos === "left" ? " pos-left" : " from-right");
+      document.getElementById("sidecard-header").textContent = state.sidecard.header; document.getElementById("sidecard-cta").textContent = state.sidecard.cta;
+      document.getElementById("sidecard-sub").textContent = state.sidecard.sub;
+      document.getElementById("sidecard-qr-img").src = state.sidecard.qrCustomDataUrl || ("https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=" + encodeURIComponent(state.sidecard.qrLink || "https://google.com"));
+
+      document.getElementById("topic-head").textContent = state.topic.head;
+      document.getElementById("topic-list").innerHTML = (state.topic.lines || []).filter(function(x) { return x.trim(); }).map(function(x) { return '<div class="topic-item"><span class="topic-bullet">▸</span><span>' + escapeHtml(x) + '</span></div>'; }).join("");
+      document.getElementById("social-pill").textContent = state.social.text;
+      updateCountdownDisplay();
+
+      var ww = state.wWeather.mode === "manual"
+        ? { city:state.wWeather.mcity, temp:state.wWeather.mtemp, max:state.wWeather.mmax, min:state.wWeather.mmin, hum:state.wWeather.mhum, rain:state.wWeather.mrain, wind:state.wWeather.mwind, cond:state.wWeather.mcond, theme:state.wWeather.mtheme }
+        : Object.assign({ city:(CITIES[state.wWeather.city]||CITIES.caxias).name }, weatherCache);
+      document.getElementById("ww-city-lbl").textContent = ww.city; document.getElementById("ww-temp-num").textContent = ww.temp;
+      document.getElementById("ww-cond").textContent = ww.cond; document.getElementById("ww-range").textContent = "Máx " + ww.max + "° • Mín " + ww.min + "°";
+      document.getElementById("ww-hum").textContent = ww.hum + "%"; document.getElementById("ww-rain").textContent = ww.rain + "%";
+      document.getElementById("ww-wind").textContent = ww.wind + " km/h"; document.getElementById("ww-icon").innerHTML = getWeatherSvg(ww.theme);
+
+      var m = (state.wMatch.mode === "auto" && autoMatchesList.length) ? (autoMatchesList[state.wMatch.selectedIdx] || autoMatchesList[0]) : state.wMatch;
+      document.getElementById("wm-league").textContent = m.league; document.getElementById("wm-status").textContent = m.status;
+      var caEl = document.getElementById("wm-crest-a");
+      if (m.loga) { caEl.className = "wm-crest has-img"; caEl.innerHTML = '<img src="' + escapeHtml(m.loga) + '" alt="" />'; }
+      else { caEl.className = "wm-crest"; caEl.style.background = m.cola; caEl.textContent = m.ca; }
+      document.getElementById("wm-name-a").textContent = m.na; document.getElementById("wm-sa").textContent = m.sa;
+      var cbEl = document.getElementById("wm-crest-b");
+      if (m.logb) { cbEl.className = "wm-crest has-img"; cbEl.innerHTML = '<img src="' + escapeHtml(m.logb) + '" alt="" />'; }
+      else { cbEl.className = "wm-crest"; cbEl.style.background = m.colb; cbEl.textContent = m.cb; }
+      document.getElementById("wm-name-b").textContent = m.nb; document.getElementById("wm-sb").textContent = m.sb; document.getElementById("wm-foot").textContent = m.foot;
+
+      document.getElementById("wp-q").textContent = state.wPoll.q;
+      var pollArr = [{ lbl:state.wPoll.o1, pct:Number(state.wPoll.p1||0), col:"linear-gradient(90deg,#f59e0b,#ffd426)" }, { lbl:state.wPoll.o2, pct:Number(state.wPoll.p2||0), col:"linear-gradient(90deg,#3b82f6,#60a5fa)" }];
+      if ((state.wPoll.o3 || "").trim()) pollArr.push({ lbl:state.wPoll.o3, pct:Number(state.wPoll.p3||0), col:"linear-gradient(90deg,#94a3b8,#cbd5e1)" });
+      document.getElementById("wp-opts").innerHTML = pollArr.map(function(o) {
+        return '<div><div class="wp-opt-top"><span>' + escapeHtml(o.lbl) + '</span><span style="color:var(--gold)">' + o.pct + '%</span></div><div class="wp-bar-bg"><div class="wp-bar-fill" style="width:' + Math.max(0, Math.min(100, o.pct)) + '%;background:' + o.col + ';"></div></div></div>';
+      }).join("");
+
+      document.getElementById("wmk-title").textContent = state.wMarket.title;
+      document.getElementById("wmk-badge").textContent = state.wMarket.mode === "custom" ? "LOCAL" : "AO VIVO";
+      var fuelRows = [{ name:"🔥 Gás de Cozinha (13kg MA)", val:state.wMarket.gas, chg:"ANP Maranhão", dir:"eq" }, { name:"⛽ Gasolina Comum (MA)", val:state.wMarket.gasolina, chg:"Média ANP/L", dir:"eq" }, { name:"🌱 Etanol (MA)", val:state.wMarket.etanol, chg:"Média ANP/L", dir:"eq" }];
+      var mktItems = state.wMarket.mode === "all" ? marketLiveCache.slice(0,2).concat(fuelRows.slice(0,2))
+        : state.wMarket.mode === "live" ? marketLiveCache
+        : state.wMarket.mode === "fuels" ? fuelRows
+        : (state.wMarket.lines || []).filter(function(l){return l.trim();}).map(function(l){ var p=l.split("|").map(function(s){return s.trim();}), c=p[2]||""; return { name:p[0]||"", val:p[1]||"", chg:c, dir:c.indexOf("▲")!==-1||c.indexOf("+")!==-1?"up":c.indexOf("▼")!==-1||c.indexOf("-")!==-1?"down":"eq" }; });
+      document.getElementById("wmk-list").innerHTML = mktItems.map(function(it) {
+        return '<div class="wmk-row"><span class="wmk-name">' + escapeHtml(it.name) + '</span><div class="wmk-right"><div class="wmk-val">' + escapeHtml(it.val) + '</div><div class="wmk-chg wmk-' + it.dir + '">' + escapeHtml(it.chg) + '</div></div></div>';
+      }).join("");
+
+      applyAllGeometries();
+      renderExtraTickers();
+      document.getElementById("vmix-room-lbl").textContent = ROOM_CODE;
+
+      if (!IS_VMIX) { updateControllerUI(); if (!fromRemote) broadcastState(false); }
+      else { if (state.ticker.newsMode !== "manual" && !autoNewsLines.length) fetchTickerNews(); }
+    }
+
+    function updateCountdownDisplay() {
+      var lbl = document.getElementById("cd-lbl"), val = document.getElementById("cd-val");
+      lbl.textContent = state.countdown.label || "VOLTAMOS EM";
+      var rem = state.countdown.endAt ? Math.max(0, Math.ceil((state.countdown.endAt - Date.now()) / 1000)) : (state.countdown.mins * 60);
+      val.textContent = String(Math.floor(rem / 60)).padStart(2, "0") + ":" + String(rem % 60).padStart(2, "0");
+    }
+    setInterval(updateCountdownDisplay, 1000);
+
+    // NAVEGAÇÃO RÁPIDA PELO BOTÃO ✏️
+    window.openTab = function(tabId) {
+      document.querySelectorAll(".sp-tab").forEach(function(t) { t.classList.toggle("active", t.dataset.tab === tabId); });
+      document.querySelectorAll(".sp-section").forEach(function(s) { s.classList.toggle("active", s.id === tabId); });
+    };
+    window.openEditor = function(edId) {
+      window.openTab("tab-gcs");
+      document.getElementById("sel-gc-editor").value = edId;
+      document.querySelectorAll(".gc-ed-pane").forEach(function(p) { p.style.display = p.id === edId ? "block" : "none"; });
+    };
+
+    function updateControllerUI() {
+      document.querySelectorAll(".switch-btn[data-toggle]").forEach(function(btn) {
+        var on = !!state.visible[btn.dataset.toggle];
+        btn.classList.toggle("on", on); btn.textContent = on ? "NO AR" : "OCULTO";
+      });
+      document.querySelectorAll(".rand-btn[data-rand]").forEach(function(btn) {
+        var on = !!state.randEnabled[btn.dataset.rand];
+        btn.classList.toggle("on", on);
+      });
+
+      var isAuto = state.ticker.newsMode !== "manual";
+      document.getElementById("row-news-source").style.display = isAuto ? "block" : "none";
+      document.getElementById("row-news-actions").style.display = isAuto ? "block" : "none";
+      document.getElementById("row-custom-rss").style.display = (isAuto && state.ticker.newsSource === "custom") ? "block" : "none";
+      document.getElementById("row-top-pct").style.display = state.lt.topWidthMode === "pct" ? "block" : "none";
+      document.getElementById("inline-logos-box").style.display = state.ticker.inlineMode !== "none" ? "block" : "none";
+      document.getElementById("logo-image-group").style.display = state.logo.mode === "image" ? "block" : "none";
+      document.getElementById("logo-text-group").style.display = state.logo.mode === "custom-text" ? "block" : "none";
+
+      document.getElementById("ww-auto-box").style.display = state.wWeather.mode === "auto" ? "block" : "none";
+      document.getElementById("ww-manual-box").style.display = state.wWeather.mode === "manual" ? "block" : "none";
+      document.getElementById("wm-auto-box").style.display = state.wMatch.mode === "auto" ? "block" : "none";
+      document.getElementById("wm-league-row").style.display = state.wMatch.mode === "auto" ? "block" : "none";
+      document.getElementById("wm-manual-box").style.display = state.wMatch.mode === "manual" ? "block" : "none";
+      document.getElementById("wmk-fuels-box").style.display = (state.wMarket.mode === "all" || state.wMarket.mode === "fuels") ? "block" : "none";
+      document.getElementById("wmk-custom-box").style.display = state.wMarket.mode === "custom" ? "block" : "none";
+
+      var mSel = document.getElementById("in-wm-matchselect");
+      mSel.innerHTML = autoMatchesList.map(function(g, idx) { return '<option value="' + idx + '">' + escapeHtml(g.na + " " + g.sa + " x " + g.sb + " " + g.nb + " (" + g.status + ")") + '</option>'; }).join("");
+      mSel.value = String(state.wMatch.selectedIdx || 0);
+
+      var prevImg = document.getElementById("logo-preview-mini"), src = getActiveLogoSrc();
+      if (src) { prevImg.src = src; prevImg.style.display = "block"; } else prevImg.style.display = "none";
+
+      document.getElementById("inline-logos-grid").innerHTML = (state.ticker.inlineLogos || []).map(function(s, i) {
+        return '<div class="inline-logo-chip"><img src="' + escapeHtml(s) + '" alt="L" /><button class="btn-mini" style="background:#dc2626;padding:2px 6px;" onclick="removeInlineLogo(' + i + ')">✕</button></div>';
+      }).join("");
+
+      document.getElementById("extra-tickers-toggles").innerHTML = state.extraTickers.map(function(t, i) {
+        return '<div class="toggle-row"><span class="toggle-label">📰 Extra: ' + escapeHtml(t.name) + '</span>' +
+          '<button class="edit-jump-btn" onclick="openTab(\'tab-tarjas\')">✏️</button>' +
+          '<button class="rand-btn ' + (t.randAuto ? 'on' : '') + '" onclick="toggleExtraRand(' + i + ')">🔀 Auto</button>' +
+          '<button class="switch-btn ' + (t.visible ? 'on' : '') + '" onclick="toggleExtraTicker(' + i + ')">' + (t.visible ? 'NO AR' : 'OCULTO') + '</button></div>';
+      }).join("");
+
+      renderExtraTickersEditor(); renderGcList(); syncInputs(); updateRandStatusUI();
+
+      var curUrl = window.location.href.split("?")[0].split("#")[0], baseQr = (state.publicBase || "").trim() || curUrl;
+      document.getElementById("vmix-url-box").textContent = curUrl + "?vmix=1&sala=" + ROOM_CODE;
+      document.getElementById("ctrl-url-box").textContent = curUrl + "?controle=1&sala=" + ROOM_CODE;
+      document.getElementById("file-warning-box").style.display = baseQr.indexOf("file://") === 0 ? "block" : "none";
+      document.getElementById("pair-qr-img").src = "https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=" + encodeURIComponent(baseQr + (baseQr.indexOf("?") === -1 ? "?" : "&") + "controle=1&sala=" + ROOM_CODE);
+    }
+
+    function renderExtraTickersEditor() {
+      var box = document.getElementById("extra-tickers-list");
+      if (!state.extraTickers.length) { box.innerHTML = '<div style="font-size:11.5px;color:#94a3b8;margin-bottom:8px;">Nenhuma tarja extra criada.</div>'; return; }
+      box.innerHTML = state.extraTickers.map(function(t, i) {
+        return '<div style="background:#0f172a;border:1px solid rgba(148,163,184,0.25);border-radius:10px;padding:9px;margin-bottom:8px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">' +
+            '<input type="text" value="' + escapeHtml(t.name) + '" onchange="updExtra(' + i + ',\'name\',this.value)" style="font-weight:700;background:#1e293b;color:#fff;border:none;border-radius:6px;padding:4px 8px;flex:1;" />' +
+            '<button class="btn-mini" style="background:' + (t.visible ? '#16a34a' : '#475569') + ';" onclick="toggleExtraTicker(' + i + ')">' + (t.visible ? 'NO AR' : 'OCULTO') + '</button>' +
+            '<button class="btn-mini" style="background:#dc2626;" onclick="delExtraTicker(' + i + ')">✕</button>' +
+          '</div>' +
+          '<div class="grid-3" style="margin-bottom:6px;"><input type="text" placeholder="Tag" value="' + escapeHtml(t.tag) + '" oninput="updExtra(' + i + ',\'tag\',this.value)" style="background:#1e293b;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px 6px;font-size:11px;" /><select onchange="updExtra(' + i + ',\'pos\',this.value)" style="background:#1e293b;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px;font-size:11px;"><option value="top"' + (t.pos==="top"?" selected":"") + '>Topo</option><option value="above-main"' + (t.pos==="above-main"?" selected":"") + '>Acima Rodapé</option><option value="bottom"' + (t.pos==="bottom"?" selected":"") + '>Rodapé</option></select><select onchange="updExtra(' + i + ',\'mode\',this.value)" style="background:#1e293b;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px;font-size:11px;"><option value="scroll"' + (t.mode==="scroll"?" selected":"") + '>Correndo</option><option value="static"' + (t.mode==="static"?" selected":"") + '>Fixa</option></select></div>' +
+          '<textarea rows="2" oninput="updExtra(' + i + ',\'text\',this.value)" style="width:100%;background:#1e293b;color:#fff;border:1px solid #334155;border-radius:6px;padding:5px;font-size:11.5px;margin-bottom:6px;">' + escapeHtml(t.text) + '</textarea>' +
+          '<div class="grid-3" style="margin-bottom:6px;"><label style="font-size:10px;">Cor <input type="color" value="' + t.bg1 + '" oninput="updExtra(' + i + ',\'bg1\',this.value)" /></label><label style="font-size:10px;">Borda <input type="color" value="' + t.accent + '" oninput="updExtra(' + i + ',\'accent\',this.value)" /></label><label style="font-size:10px;">Tam <input type="number" step="0.1" min="0.6" max="1.6" value="' + (t.scale||1) + '" onchange="updExtra(' + i + ',\'scale\',parseFloat(this.value))" style="width:55px;background:#1e293b;color:#fff;border:none;border-radius:4px;padding:2px 4px;" /></label></div>' +
+          '<div class="grid-2"><label style="font-size:10.5px;display:flex;align-items:center;gap:4px;"><input type="checkbox" ' + (t.useLogos ? 'checked' : '') + ' onchange="updExtra(' + i + ',\'useLogos\',this.checked)" /> Usar logos correndo</label><label style="font-size:10.5px;">Y(rem): <input type="number" step="0.5" value="' + (t.offsetY||0) + '" onchange="updExtra(' + i + ',\'offsetY\',parseFloat(this.value||0))" style="width:55px;background:#1e293b;color:#fff;border:none;border-radius:4px;padding:2px 4px;" /></label></div>' +
+        '</div>';
+      }).join("");
+    }
+
+    window.updExtra = function(i, k, v) { if (!state.extraTickers[i]) return; state.extraTickers[i][k] = v; if (k === "bg1") state.extraTickers[i].bg2 = v; renderAll(false); };
+    window.toggleExtraTicker = function(i) { if (!state.extraTickers[i]) return; state.extraTickers[i].visible = !state.extraTickers[i].visible; renderAll(false); broadcastState(true); };
+    window.toggleExtraRand = function(i) {
+      if (!state.extraTickers[i]) return;
+      state.extraTickers[i].randAuto = !state.extraTickers[i].randAuto;
+      if (!state.extraTickers[i].randAuto && randCurrentTarget && randCurrentTarget.type === "extra" && randCurrentTarget.idx === i) randCurrentTarget = null;
+      renderAll(false);
+    };
+    window.delExtraTicker = function(i) { state.extraTickers.splice(i, 1); renderAll(false); };
+    window.removeInlineLogo = function(i) { state.ticker.inlineLogos.splice(i, 1); renderAll(false); };
+    window.chgMatchGoal = function(key, delta) { state.wMatch[key] = Math.max(0, Number(state.wMatch[key] || 0) + delta); renderAll(false); broadcastState(true); };
+
+    document.getElementById("btn-add-extra-ticker").addEventListener("click", function() {
+      state.extraTickers.push({ name:"Tarja " + (state.extraTickers.length + 1), visible:true, randAuto:false, pos:"above-main", mode:"scroll", tag:"PATROCÍNIO", text:"Oferecimento: Comércio de Caxias — A melhor opção!\nSiga @bandleste", bg1:"#0f172a", bg2:"#1e3a8a", accent:"#ffd426", textColor:"#ffffff", speed:26, scale:1, offsetX:0, offsetY:0, useLogos:true });
+      renderAll(false); broadcastState(true);
+    });
+
+    function syncInputs() {
+      var ae = document.activeElement;
+      function sv(id, v) { var el = document.getElementById(id); if (el && el !== ae) el.value = v; }
+      sv("in-rand-stay", state.randCfg.staySec); sv("in-rand-min", state.randCfg.minWaitSec); sv("in-rand-max", state.randCfg.maxWaitSec);
+      sv("quick-lt-title", state.lt.title); sv("quick-lt-sub", state.lt.subtitle); sv("quick-lt-kicker", state.lt.kicker);
+      sv("in-lt-topshow", state.lt.topShow); sv("in-lt-kicker", state.lt.kicker); sv("in-lt-topc1", state.lt.topC1); sv("in-lt-topc2", state.lt.topC2); sv("in-lt-toptext", state.lt.topText);
+      sv("in-lt-topwmode", state.lt.topWidthMode); sv("in-lt-topwpct", state.lt.topWidthPct); document.getElementById("lbl-topw").textContent = state.lt.topWidthPct + "%";
+      sv("in-lt-toph", state.lt.topHeight); document.getElementById("lbl-toph").textContent = state.lt.topHeight + "rem";
+      sv("in-lt-topslant", state.lt.topSlanted); sv("in-lt-title", state.lt.title); sv("in-lt-subtitle", state.lt.subtitle);
+      sv("in-lt-upper", state.lt.upper); sv("in-lt-bordergold", state.lt.borderGold); sv("in-lt-midc1", state.lt.midC1); sv("in-lt-midc2", state.lt.midC2); sv("in-lt-midtext", state.lt.midText);
+      sv("in-lt-tsize", state.lt.titleSize); document.getElementById("lbl-tsize").textContent = state.lt.titleSize + "rem";
+      sv("in-lt-minw", state.lt.midMinW); document.getElementById("lbl-minw").textContent = state.lt.midMinW + "rem";
+      sv("in-lt-logopos", state.lt.logoPos); sv("in-lt-lbadge", state.lt.logoBadgeScale); document.getElementById("lbl-lbadge").textContent = Math.round(state.lt.logoBadgeScale * 100) + "%";
+
+      sv("in-ww-mode", state.wWeather.mode); sv("in-ww-city", state.wWeather.city);
+      sv("in-ww-mcity", state.wWeather.mcity); sv("in-ww-mtheme", state.wWeather.mtheme); sv("in-ww-mtemp", state.wWeather.mtemp);
+      sv("in-ww-mmax", state.wWeather.mmax); sv("in-ww-mmin", state.wWeather.mmin); sv("in-ww-mcond", state.wWeather.mcond);
+      sv("in-ww-mhum", state.wWeather.mhum); sv("in-ww-mrain", state.wWeather.mrain); sv("in-ww-mwind", state.wWeather.mwind);
+
+      sv("in-wm-mode", state.wMatch.mode); sv("in-wm-autoleague", state.wMatch.autoLeague);
+      sv("in-wm-league", state.wMatch.league); sv("in-wm-status", state.wMatch.status);
+      sv("in-wm-na", state.wMatch.na); sv("in-wm-ca", state.wMatch.ca); sv("in-wm-cola", state.wMatch.cola);
+      sv("in-wm-nb", state.wMatch.nb); sv("in-wm-cb", state.wMatch.cb); sv("in-wm-colb", state.wMatch.colb); sv("in-wm-foot", state.wMatch.foot);
+
+      sv("in-wp-q", state.wPoll.q); sv("in-wp-o1", state.wPoll.o1); sv("in-wp-p1", state.wPoll.p1); sv("in-wp-o2", state.wPoll.o2); sv("in-wp-p2", state.wPoll.p2); sv("in-wp-o3", state.wPoll.o3); sv("in-wp-p3", state.wPoll.p3);
+      sv("in-wmk-mode", state.wMarket.mode); sv("in-wmk-title", state.wMarket.title); sv("in-wmk-gas", state.wMarket.gas); sv("in-wmk-gasolina", state.wMarket.gasolina); sv("in-wmk-etanol", state.wMarket.etanol); sv("in-wmk-lines", (state.wMarket.lines || []).join("\n"));
+
+      sv("in-gc2-tag", state.gc2.tag); sv("in-gc2-title", state.gc2.title); sv("in-gc2-sub", state.gc2.sub);
+      sv("in-topic-head", state.topic.head); sv("in-topic-lines", (state.topic.lines || []).join("\n")); sv("in-social-text", state.social.text);
+      sv("in-cd-lbl", state.countdown.label); sv("in-cd-mins", state.countdown.mins);
+      sv("in-live-status", state.live.status); sv("in-live-loc", state.live.location); sv("in-bug-temp", state.bug.tempOverride); sv("in-bug-info", state.bug.showInfo);
+      sv("in-urgent-tag", state.urgent.tag); sv("in-urgent-msg", state.urgent.msg); sv("in-side-header", state.sidecard.header); sv("in-side-qrlink", state.sidecard.qrLink); sv("in-side-cta", state.sidecard.cta); sv("in-side-sub", state.sidecard.sub);
+
+      sv("in-anim-type", state.style.animType); sv("in-anim-speed", state.style.animSpeed); document.getElementById("lbl-animspd").textContent = state.style.animSpeed + "s";
+      sv("in-gscale", state.style.globalScale); document.getElementById("lbl-gscale").textContent = Math.round(state.style.globalScale * 100) + "%";
+      sv("in-preview-bg", state.style.previewBg);
+
+      sv("sel-geo-target", selectedGeoKey);
+      var g = state.geo[selectedGeoKey] || { scale:1, x:0, y:0 };
+      sv("in-geo-scale", g.scale); document.getElementById("lbl-geo-scale").textContent = Math.round(g.scale * 100) + "%";
+      sv("in-geo-x", g.x); document.getElementById("lbl-geo-x").textContent = g.x + " rem";
+      sv("in-geo-y", g.y); document.getElementById("lbl-geo-y").textContent = g.y + " rem";
+      sv("in-lt-align", state.lt.align); sv("in-bug-corner", state.bug.corner);
+
+      sv("in-logo-mode", state.logo.mode); sv("in-logo-imgbg", state.logo.imgBg); sv("in-logo-url", state.logo.imgUrl || ""); sv("in-logo-word1", state.logo.word1); sv("in-logo-word2", state.logo.word2);
+      sv("in-ticker-leftmode", state.ticker.leftMode); sv("in-ticker-leftbg", state.ticker.leftBg); sv("in-ticker-label", state.ticker.label); sv("in-ticker-pos", state.ticker.pos);
+      sv("in-ticker-inlinemode", state.ticker.inlineMode); sv("in-ticker-logoh", state.ticker.inlineLogoH); document.getElementById("lbl-tlogoh").textContent = state.ticker.inlineLogoH + "rem";
+      sv("in-ticker-newsmode", state.ticker.newsMode); sv("in-ticker-source", state.ticker.newsSource); sv("in-ticker-rssurl", state.ticker.customRssUrl || "");
+      sv("in-ticker-lines", state.ticker.lines.join("\n")); sv("in-tspeed", state.ticker.speed); document.getElementById("lbl-tspeed").textContent = state.ticker.speed + "s";
+      sv("in-room-code", ROOM_CODE); sv("in-public-base", state.publicBase || "");
+    }
+
+    function renderGcList() {
+      document.getElementById("gc-list").innerHTML = state.gcPlaylist.map(function(item, idx) {
+        return '<div class="gc-item ' + (idx === state.activeGcIndex ? 'active' : '') + '">' +
+          '<div class="gc-item-info" onclick="selectGc(' + idx + ')"><div class="gc-item-title">' + escapeHtml(item.title) + '</div><div class="gc-item-sub">' + escapeHtml(item.kicker || "Sem Tag") + ' • ' + escapeHtml(item.subtitle || "") + '</div></div>' +
+          '<button class="btn-mini" style="background:#16a34a;" onclick="selectGc(' + idx + ')">NO AR ▶</button><button class="btn-mini" style="background:#dc2626;" onclick="deleteGc(' + idx + ')">✕</button></div>';
+      }).join("");
+    }
+    window.selectGc = function(idx) {
+      var item = state.gcPlaylist[idx]; if (!item) return;
+      state.activeGcIndex = idx; state.lt.kicker = item.kicker || ""; state.lt.title = item.title || ""; state.lt.subtitle = item.subtitle || "";
+      state.visible.lt = true; renderAll(false); broadcastState(true);
+    };
+    window.deleteGc = function(idx) { state.gcPlaylist.splice(idx, 1); renderAll(false); };
+    function nextGc() { if (state.gcPlaylist.length) window.selectGc((state.activeGcIndex + 1) % state.gcPlaylist.length); }
+    function toggleModule(key) { state.visible[key] = !state.visible[key]; renderAll(false); broadcastState(true); }
+    function bindInput(id, fn, evt) { document.getElementById(id).addEventListener(evt || "input", function(e) { fn(e.target.value); renderAll(false); }); }
+
+    bindInput("in-rand-stay", function(v) { state.randCfg.staySec = Math.max(3, parseInt(v || 10, 10)); });
+    bindInput("in-rand-min", function(v) { state.randCfg.minWaitSec = Math.max(2, parseInt(v || 12, 10)); });
+    bindInput("in-rand-max", function(v) { state.randCfg.maxWaitSec = Math.max(3, parseInt(v || 30, 10)); });
+    document.getElementById("btn-rand-now").addEventListener("click", triggerRandomAppearanceNow);
+
+    document.querySelectorAll(".rand-btn[data-rand]").forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        var k = btn.dataset.rand;
+        state.randEnabled[k] = !state.randEnabled[k];
+        if (!state.randEnabled[k] && randCurrentTarget && randCurrentTarget.key === k) {
+          state.visible[k] = false; randCurrentTarget = null;
+        }
+        renderAll(false);
+        if (state.randEnabled[k] && randPhase === "idle") { randPhase = "waiting"; randSecondsLeft = 2; }
+        updateRandStatusUI();
+      });
+    });
+
+    bindInput("quick-lt-title", function(v) { state.lt.title = v; }); bindInput("quick-lt-sub", function(v) { state.lt.subtitle = v; });
+    bindInput("quick-lt-kicker", function(v) { state.lt.kicker = v; });
+    document.getElementById("btn-push-vmix").addEventListener("click", function() { state.visible.lt = true; renderAll(false); broadcastState(true); });
+    document.getElementById("sel-gc-editor").addEventListener("change", function(e) { window.openEditor(e.target.value); });
+
+    var GC_PRESETS = {
+      band3layer: { topShow:"1", kicker:"", topC1:"#ffbe16", topC2:"#f39000", topText:"#162338", topWidthMode:"pct", topWidthPct:88, topHeight:1.55, topSlanted:"0", title:"@bandleste      @augusto_guto", subtitle:"", upper:"0", borderGold:"0", midC1:"#a4bdd6", midC2:"#ffffff", midText:"#000000", midSub:"#334155", midMinW:46, midPadV:0.42, titleSize:1.9, logoPos:"bottom-left", logoBadgeScale:1 },
+      classic:    { topShow:"1", kicker:"AO VIVO", topC1:"#ffd426", topC2:"#f59e0b", topText:"#162338", topWidthMode:"auto", topHeight:1.5, topSlanted:"1", title:"BORA CAXIAS NO AR", subtitle:"Informação e serviço para todo o Leste Maranhense", upper:"1", borderGold:"1", midC1:"#1d3c70", midC2:"#4d82cf", midText:"#ffffff", midSub:"#e2ecf8", midMinW:28, midPadV:0.65, titleSize:1.65, logoPos:"left", logoBadgeScale:1 },
+      urgent:     { topShow:"1", kicker:"🚨 PLANTÃO URGENTE", topC1:"#ffd426", topC2:"#f59e0b", topText:"#162338", topWidthMode:"auto", topHeight:1.55, topSlanted:"1", title:"ÚLTIMAS INFORMAÇÕES EM CAXIAS", subtitle:"Acompanhe ao vivo direto do local", upper:"1", borderGold:"1", midC1:"#7f1d1d", midC2:"#dc2626", midText:"#ffffff", midSub:"#fecaca", midMinW:32, midPadV:0.65, titleSize:1.65, logoPos:"left", logoBadgeScale:1 },
+      compact:    { topShow:"0", kicker:"", title:"REPÓRTER LUCAS SOUSA", subtitle:"Direto do Centro de Caxias — MA", upper:"1", borderGold:"1", midC1:"#0f172a", midC2:"#1e3a8a", midText:"#ffffff", midSub:"#cbd5e1", midMinW:22, midPadV:0.42, titleSize:1.3, logoPos:"left", logoBadgeScale:0.85 }
+    };
+    document.querySelectorAll("[data-gcpreset]").forEach(function(btn) {
+      btn.addEventListener("click", function() { Object.assign(state.lt, GC_PRESETS[btn.dataset.gcpreset]); state.visible.lt = true; renderAll(false); broadcastState(true); });
+    });
+
+    bindInput("in-lt-topshow", function(v) { state.lt.topShow = v; }, "change"); bindInput("in-lt-kicker", function(v) { state.lt.kicker = v; });
+    bindInput("in-lt-topc1", function(v) { state.lt.topC1 = v; }); bindInput("in-lt-topc2", function(v) { state.lt.topC2 = v; }); bindInput("in-lt-toptext", function(v) { state.lt.topText = v; });
+    bindInput("in-lt-topwmode", function(v) { state.lt.topWidthMode = v; }, "change"); bindInput("in-lt-topwpct", function(v) { state.lt.topWidthPct = parseInt(v, 10); });
+    bindInput("in-lt-toph", function(v) { state.lt.topHeight = parseFloat(v); }); bindInput("in-lt-topslant", function(v) { state.lt.topSlanted = v; }, "change");
+    bindInput("in-lt-title", function(v) { state.lt.title = v; }); bindInput("in-lt-subtitle", function(v) { state.lt.subtitle = v; });
+    bindInput("in-lt-upper", function(v) { state.lt.upper = v; }, "change"); bindInput("in-lt-bordergold", function(v) { state.lt.borderGold = v; }, "change");
+    bindInput("in-lt-midc1", function(v) { state.lt.midC1 = v; }); bindInput("in-lt-midc2", function(v) { state.lt.midC2 = v; }); bindInput("in-lt-midtext", function(v) { state.lt.midText = v; });
+    bindInput("in-lt-tsize", function(v) { state.lt.titleSize = parseFloat(v); }); bindInput("in-lt-minw", function(v) { state.lt.midMinW = parseInt(v, 10); });
+    bindInput("in-lt-logopos", function(v) { state.lt.logoPos = v; }, "change"); bindInput("in-lt-lbadge", function(v) { state.lt.logoBadgeScale = parseFloat(v); });
+
+    bindInput("in-ww-mode", function(v) { state.wWeather.mode = v; }, "change");
+    bindInput("in-ww-city", function(v) { state.wWeather.city = v; fetchWidgetWeather(); }, "change");
+    document.getElementById("btn-ww-refresh").addEventListener("click", fetchWidgetWeather);
+    bindInput("in-ww-mcity", function(v) { state.wWeather.mcity = v; }); bindInput("in-ww-mtheme", function(v) { state.wWeather.mtheme = v; }, "change");
+    bindInput("in-ww-mtemp", function(v) { state.wWeather.mtemp = v; }); bindInput("in-ww-mmax", function(v) { state.wWeather.mmax = v; }); bindInput("in-ww-mmin", function(v) { state.wWeather.mmin = v; });
+    bindInput("in-ww-mcond", function(v) { state.wWeather.mcond = v; }); bindInput("in-ww-mhum", function(v) { state.wWeather.mhum = v; });
+    bindInput("in-ww-mrain", function(v) { state.wWeather.mrain = v; }); bindInput("in-ww-mwind", function(v) { state.wWeather.mwind = v; });
+
+    bindInput("in-wm-mode", function(v) { state.wMatch.mode = v; if (v === "auto") fetchMatchesAuto(); }, "change");
+    bindInput("in-wm-autoleague", function(v) { state.wMatch.autoLeague = v; state.wMatch.selectedIdx = 0; fetchMatchesAuto(); }, "change");
+    bindInput("in-wm-matchselect", function(v) { state.wMatch.selectedIdx = parseInt(v || 0, 10); }, "change");
+    document.getElementById("btn-wm-refresh").addEventListener("click", fetchMatchesAuto);
+    document.getElementById("btn-wm-next").addEventListener("click", function() {
+      if (!autoMatchesList.length) return;
+      state.wMatch.selectedIdx = ((state.wMatch.selectedIdx || 0) + 1) % autoMatchesList.length;
+      renderAll(false); broadcastState(true);
+    });
+    document.getElementById("btn-wm-copymanual").addEventListener("click", function() {
+      var cur = autoMatchesList[state.wMatch.selectedIdx] || autoMatchesList[0];
+      if (cur) Object.assign(state.wMatch, cur);
+      state.wMatch.mode = "manual";
+      renderAll(false);
+    });
+    bindInput("in-wm-league", function(v) { state.wMatch.league = v; }); bindInput("in-wm-status", function(v) { state.wMatch.status = v; });
+    bindInput("in-wm-na", function(v) { state.wMatch.na = v; }); bindInput("in-wm-ca", function(v) { state.wMatch.ca = v; }); bindInput("in-wm-cola", function(v) { state.wMatch.cola = v; });
+    bindInput("in-wm-nb", function(v) { state.wMatch.nb = v; }); bindInput("in-wm-cb", function(v) { state.wMatch.cb = v; }); bindInput("in-wm-colb", function(v) { state.wMatch.colb = v; });
+    bindInput("in-wm-foot", function(v) { state.wMatch.foot = v; });
+
+    bindInput("in-wp-q", function(v) { state.wPoll.q = v; });
+    bindInput("in-wp-o1", function(v) { state.wPoll.o1 = v; }); bindInput("in-wp-p1", function(v) { state.wPoll.p1 = v; });
+    bindInput("in-wp-o2", function(v) { state.wPoll.o2 = v; }); bindInput("in-wp-p2", function(v) { state.wPoll.p2 = v; });
+    bindInput("in-wp-o3", function(v) { state.wPoll.o3 = v; }); bindInput("in-wp-p3", function(v) { state.wPoll.p3 = v; });
+
+    bindInput("in-wmk-mode", function(v) { state.wMarket.mode = v; }, "change");
+    bindInput("in-wmk-title", function(v) { state.wMarket.title = v; });
+    bindInput("in-wmk-gas", function(v) { state.wMarket.gas = v; }); bindInput("in-wmk-gasolina", function(v) { state.wMarket.gasolina = v; }); bindInput("in-wmk-etanol", function(v) { state.wMarket.etanol = v; });
+    bindInput("in-wmk-lines", function(v) { state.wMarket.lines = v.split("\n"); });
+    document.getElementById("btn-wmk-refresh").addEventListener("click", fetchMarketLive);
+
+    bindInput("in-gc2-tag", function(v) { state.gc2.tag = v; }); bindInput("in-gc2-title", function(v) { state.gc2.title = v; }); bindInput("in-gc2-sub", function(v) { state.gc2.sub = v; });
+    bindInput("in-topic-head", function(v) { state.topic.head = v; }); bindInput("in-topic-lines", function(v) { state.topic.lines = v.split("\n"); });
+    bindInput("in-social-text", function(v) { state.social.text = v; });
+    bindInput("in-cd-lbl", function(v) { state.countdown.label = v; }); bindInput("in-cd-mins", function(v) { state.countdown.mins = Math.max(1, parseInt(v || 1, 10)); });
+    document.getElementById("btn-start-timer").addEventListener("click", function() { state.countdown.endAt = Date.now() + (state.countdown.mins * 60 * 1000); state.visible.countdown = true; renderAll(false); broadcastState(true); });
+
+    bindInput("in-live-status", function(v) { state.live.status = v; }); bindInput("in-live-loc", function(v) { state.live.location = v; });
+    bindInput("in-bug-temp", function(v) { state.bug.tempOverride = v; }); bindInput("in-bug-info", function(v) { state.bug.showInfo = v; }, "change");
+    bindInput("in-urgent-tag", function(v) { state.urgent.tag = v; }); bindInput("in-urgent-msg", function(v) { state.urgent.msg = v; });
+    bindInput("in-side-header", function(v) { state.sidecard.header = v; }); bindInput("in-side-qrlink", function(v) { state.sidecard.qrLink = v; state.sidecard.qrCustomDataUrl = ""; });
+    bindInput("in-side-cta", function(v) { state.sidecard.cta = v; }); bindInput("in-side-sub", function(v) { state.sidecard.sub = v; });
+
+    bindInput("in-anim-type", function(v) { state.style.animType = v; }, "change"); bindInput("in-anim-speed", function(v) { state.style.animSpeed = parseFloat(v); });
+    bindInput("in-gscale", function(v) { state.style.globalScale = parseFloat(v); }); bindInput("in-preview-bg", function(v) { state.style.previewBg = v; }, "change");
+    bindInput("in-lt-align", function(v) { state.lt.align = v; }, "change"); bindInput("in-bug-corner", function(v) { state.bug.corner = v; }, "change");
+
+    document.getElementById("sel-geo-target").addEventListener("change", function(e) { selectedGeoKey = e.target.value; renderAll(true); });
+    bindInput("in-geo-scale", function(v) { state.geo[selectedGeoKey].scale = parseFloat(v); });
+    bindInput("in-geo-x", function(v) { state.geo[selectedGeoKey].x = parseFloat(v); });
+    bindInput("in-geo-y", function(v) { state.geo[selectedGeoKey].y = parseFloat(v); });
+    document.getElementById("btn-geo-reset-one").addEventListener("click", function() { state.geo[selectedGeoKey] = { scale:1, x:0, y:0 }; renderAll(false); });
+    document.getElementById("btn-geo-reset-all").addEventListener("click", function() { state.geo = defGeo(); renderAll(false); });
+
+    bindInput("in-logo-mode", function(v) { state.logo.mode = v; }, "change"); bindInput("in-logo-imgbg", function(v) { state.logo.imgBg = v; }, "change");
+    bindInput("in-logo-url", function(v) { state.logo.imgUrl = v.trim(); if (v.trim()) state.logo.mode = "image"; });
+    bindInput("in-logo-word1", function(v) { state.logo.word1 = v; }); bindInput("in-logo-word2", function(v) { state.logo.word2 = v; });
+
+    function compressImgFile(file, maxDim, cb) {
+      var r = new FileReader();
+      r.onload = function() {
+        var img = new Image();
+        img.onload = function() {
+          var sc = Math.min(1, maxDim / Math.max(img.width, img.height));
+          var c = document.createElement("canvas"); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          cb(c.toDataURL("image/png"));
+        };
+        img.src = r.result;
+      };
+      r.readAsDataURL(file);
+    }
+    var dz = document.getElementById("logo-dropzone"), fileIn = document.getElementById("in-logo-file");
+    dz.addEventListener("click", function() { fileIn.click(); });
+    fileIn.addEventListener("change", function(e) { if (e.target.files[0]) compressImgFile(e.target.files[0], 420, function(u) { state.logo.imgDataUrl = u; state.logo.mode = "image"; renderAll(false); broadcastState(true); }); });
+    dz.addEventListener("dragover", function(e) { e.preventDefault(); });
+    dz.addEventListener("drop", function(e) { e.preventDefault(); if (e.dataTransfer.files[0]) compressImgFile(e.dataTransfer.files[0], 420, function(u) { state.logo.imgDataUrl = u; state.logo.mode = "image"; renderAll(false); broadcastState(true); }); });
+    document.getElementById("btn-clear-logo-img").addEventListener("click", function() { state.logo.imgDataUrl = ""; state.logo.imgUrl = ""; state.logo.mode = "bora"; renderAll(false); });
+
+    document.getElementById("btn-add-ticker-logo").addEventListener("click", function() { document.getElementById("in-ticker-logofile").click(); });
+    document.getElementById("in-ticker-logofile").addEventListener("change", function(e) {
+      Array.prototype.slice.call(e.target.files || []).forEach(function(f) {
+        compressImgFile(f, 140, function(u) { state.ticker.inlineLogos.push(u); state.ticker.inlineMode = "between"; renderAll(false); broadcastState(true); });
+      });
+    });
+
+    bindInput("in-ticker-leftmode", function(v) { state.ticker.leftMode = v; }, "change"); bindInput("in-ticker-leftbg", function(v) { state.ticker.leftBg = v; }, "change");
+    bindInput("in-ticker-label", function(v) { state.ticker.label = v; }); bindInput("in-ticker-pos", function(v) { state.ticker.pos = v; }, "change");
+    bindInput("in-ticker-inlinemode", function(v) { state.ticker.inlineMode = v; }, "change"); bindInput("in-ticker-logoh", function(v) { state.ticker.inlineLogoH = parseFloat(v); });
+    bindInput("in-ticker-newsmode", function(v) { state.ticker.newsMode = v; if (v !== "manual" && !autoNewsLines.length) fetchTickerNews(); }, "change");
+    bindInput("in-ticker-source", function(v) { state.ticker.newsSource = v; if (v !== "custom") fetchTickerNews(); }, "change");
+    bindInput("in-ticker-rssurl", function(v) { state.ticker.customRssUrl = v; }); bindInput("in-ticker-lines", function(v) { state.ticker.lines = v.split("\n"); });
+    bindInput("in-tspeed", function(v) { state.ticker.speed = parseInt(v, 10); });
+    document.getElementById("btn-fetch-news").addEventListener("click", fetchTickerNews);
+    bindInput("in-public-base", function(v) { state.publicBase = v; });
+
+    document.querySelectorAll(".sp-tab").forEach(function(tab) { tab.addEventListener("click", function() { window.openTab(tab.dataset.tab); }); });
+    document.querySelectorAll(".switch-btn[data-toggle]").forEach(function(btn) { btn.addEventListener("click", function() { toggleModule(btn.dataset.toggle); }); });
+    document.getElementById("btn-all-off").addEventListener("click", function() {
+      Object.keys(state.visible).forEach(function(k) { state.visible[k] = false; state.randEnabled[k] = false; });
+      state.extraTickers.forEach(function(t) { t.visible = false; t.randAuto = false; });
+      randPhase = "idle"; randCurrentTarget = null;
+      renderAll(false); broadcastState(true);
+    });
+    document.getElementById("btn-lt-next").addEventListener("click", nextGc);
+    document.getElementById("btn-save-gc").addEventListener("click", function() { state.gcPlaylist.push({ kicker:state.lt.kicker, title:state.lt.title, subtitle:state.lt.subtitle }); renderAll(false); });
+    document.getElementById("btn-new-gc").addEventListener("click", function() { state.lt.kicker="AO VIVO"; state.lt.title="NOVO TÍTULO"; state.lt.subtitle="Descrição"; renderAll(false); });
+
+    document.getElementById("btn-apply-room").addEventListener("click", function() {
+      var nova = (document.getElementById("in-room-code").value || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+      if (!nova) return; localStorage.setItem("bora_room_code", nova);
+      window.location.href = window.location.href.split("?")[0].split("#")[0] + "?controle=1&sala=" + nova;
+    });
+    function copyText(txt, btnId) { if (navigator.clipboard) navigator.clipboard.writeText(txt); var btn = document.getElementById(btnId), old = btn.textContent; btn.textContent = "✅ Copiado!"; setTimeout(function() { btn.textContent = old; }, 1800); }
+    document.getElementById("btn-copy-vmix").addEventListener("click", function() { copyText(document.getElementById("vmix-url-box").textContent, "btn-copy-vmix"); });
+    document.getElementById("btn-copy-ctrl").addEventListener("click", function() { copyText(document.getElementById("ctrl-url-box").textContent, "btn-copy-ctrl"); });
+    document.getElementById("btn-open-ctrl").addEventListener("click", function() { window.open(document.getElementById("ctrl-url-box").textContent, "_blank", "width=520,height=800"); });
+    document.getElementById("vmix-hover-pill").addEventListener("click", function() { IS_VMIX = false; renderAll(true); });
+
+    window.addEventListener("keydown", function(e) {
+      if (IS_VMIX) return;
+      var tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      var keys = { "1":"lt", "2":"gc2", "3":"bug", "4":"ticker", "5":"live", "6":"urgent", "7":"sidecard", "8":"topic", "9":"social", "0":"countdown" };
+      if (keys[e.key]) toggleModule(keys[e.key]);
+      else if (e.key === " ") { e.preventDefault(); nextGc(); }
+    });
+
+    (function() {
+      var panel = document.getElementById("studio-panel"), handle = document.getElementById("sp-drag-handle");
+      var dragging = false, sx, sy, ol, ot;
+      handle.addEventListener("mousedown", function(e) {
+        if (window.innerWidth <= 860) return; dragging = true;
+        var rect = panel.getBoundingClientRect(); panel.style.right = "auto"; panel.style.left = rect.left + "px"; panel.style.top = rect.top + "px";
+        sx = e.clientX; sy = e.clientY; ol = rect.left; ot = rect.top;
+      });
+      window.addEventListener("mousemove", function(e) { if (dragging) { panel.style.left = Math.max(8, ol + (e.clientX - sx)) + "px"; panel.style.top = Math.max(8, ot + (e.clientY - sy)) + "px"; } });
+      window.addEventListener("mouseup", function() { dragging = false; });
+    })();
+
+    setInterval(function() { document.getElementById("bug-clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }, 1000);
+    renderAll(true);
+    connectSync();
+    fetchWidgetWeather();
+    fetchMatchesAuto();
+    fetchMarketLive();
+    setInterval(fetchWidgetWeather, 600000);
+    setInterval(fetchMatchesAuto, 60000);
+    setInterval(fetchMarketLive, 300000);
+    if (state.ticker.newsMode !== "manual") fetchTickerNews();
+    setInterval(function() { if (state.ticker.newsMode !== "manual") fetchTickerNews(); }, 600000);
+  </script>
+</body>
+</html>
